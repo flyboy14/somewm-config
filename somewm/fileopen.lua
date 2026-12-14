@@ -80,7 +80,7 @@ end
 
 local function drive(c, path)
     local prev_group = awesome.xkb_get_layout_group and awesome.xkb_get_layout_group()
-    if prev_group and prev_group ~= 0 then awesome.xkb_set_layout_group(0) end
+    if prev_group and prev_group ~= 0 then require("osd").kbd_quiet(); awesome.xkb_set_layout_group(0) end
     root.fake_input("key_press", K.ctrl); tap(K.l); root.fake_input("key_release", K.ctrl)
     gears.timer.start_new(cfg.settle, function()
         if client.focus ~= c then return false end   -- user moved on: don't type elsewhere
@@ -89,7 +89,7 @@ local function drive(c, path)
         type_text(path)
         tap(K.enter)
         if prev_group and prev_group ~= 0 then
-            gears.timer.start_new(0.2, function() awesome.xkb_set_layout_group(prev_group); return false end)
+            gears.timer.start_new(0.2, function() require("osd").kbd_quiet(); awesome.xkb_set_layout_group(prev_group); return false end)
         end
         return false
     end)

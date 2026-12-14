@@ -414,7 +414,7 @@ end)
 -- Keyboard layout indicator (EN/RU), next to wifi/bt. Click switches layout.
 local mykbdlayout
 do
-    local names = { us = "EN", ru = "RU" }
+    local names = { us = "en", ru = "ru" }
     local text = wibox.widget { widget = wibox.widget.textbox, halign = "center" }
     local function groups()
         local out = {}
@@ -430,7 +430,7 @@ do
     local function update()
         local g = groups()
         local cur = g[(awesome.xkb_get_layout_group() or 0) + 1] or "?"
-        text:set_markup("<b>" .. (names[cur] or cur:upper()) .. "</b>")
+        text:set_markup("<b>" .. (names[cur] or cur:lower()) .. "</b>")
     end
     mykbdlayout = wibox.widget {
         { text, left = dpi(5), right = dpi(5), widget = wibox.container.margin },
@@ -449,7 +449,12 @@ do
         awful.button({}, 1, function() step(1) end),
         awful.button({}, 3, function() step(-1) end),
     }
-    awesome.connect_signal("xkb::group_changed", update)
+    awesome.connect_signal("xkb::group_changed", function()
+        update()
+        local full = { us = "English", ru = "Русский" }
+        local cur = groups()[(awesome.xkb_get_layout_group() or 0) + 1] or "?"
+        require("osd").kbd_layout(full[cur] or cur:upper())
+    end)
     awesome.connect_signal("xkb::map_changed", update)
     update()
     mykbdlayout = wrapped()
@@ -522,10 +527,10 @@ screen.connect_signal("request::desktop_decoration", function(s)
     s.mylayoutbox = awful.widget.layoutbox {
         screen  = s,
         buttons = {
-            awful.button({ }, 1, function () awful.layout.inc( 1) end),
-            awful.button({ }, 3, function () awful.layout.inc(-1) end),
-            awful.button({ }, 4, function () awful.layout.inc(-1) end),
-            awful.button({ }, 5, function () awful.layout.inc( 1) end),
+            awful.button({ }, 1, function() awful.layout.inc(1); require("osd").layout() end),
+            awful.button({ }, 3, function() awful.layout.inc(-1); require("osd").layout() end),
+            awful.button({ }, 4, function() awful.layout.inc(-1); require("osd").layout() end),
+            awful.button({ }, 5, function() awful.layout.inc(1); require("osd").layout() end),
         }
     }
 
@@ -790,10 +795,11 @@ awful.keyboard.append_global_keybindings({
     end, { description = "lua execute prompt", group = "somewm" }),
     awful.key({ modkey }, "x", function() barwidgets.toggle_center() end,
         { description = "notifications + calendar", group = "somewm" }),
-    awful.key({ modkey }, "space", function()
-        local n = select(2, (awful.input.xkb_layout or "us"):gsub(",", ",")) + 1
-        awesome.xkb_set_layout_group(((awesome.xkb_get_layout_group() or 0) + 1) % n)
-    end, { description = "switch keyboard layout (us/ru)", group = "somewm" }),
+    -- (keyboard us/ru switch: Alt+Shift via xkb grp:alt_shift_toggle, or the EN/RU indicator)
+    awful.key({ modkey }, "space", function() awful.layout.inc(1); require("osd").layout() end,
+        { description = "next window layout", group = "layout" }),
+    awful.key({ modkey, "Control" }, "space", function() awful.layout.inc(-1); require("osd").layout() end,
+        { description = "previous window layout", group = "layout" }),
 })
 
 -- launchers
@@ -935,24 +941,6 @@ awful.keyboard.append_global_keybindings({
     },
 })
 
--- Same set and order as the bottom tasklist (filter.currenttags).
-local function cycle_tabs(dir)
-    local s = awful.screen.focused()
-    local list = {}
-    for _, c in ipairs(client.get(s)) do
-        if c.valid and not c.skip_taskbar
-            and awful.widget.tasklist.filter.currenttags(c, s) then
-            list[#list + 1] = c
-        end
-    end
-    if #list == 0 then return end
-    local idx = 0
-    for i, c in ipairs(list) do if c == client.focus then idx = i break end end
-    local c = list[((idx - 1 + dir) % #list) + 1]
-    if idx == 0 and dir < 0 then c = list[#list] end
-    if c.minimized then c.minimized = false end
-    c:activate { raise = true, context = "tasklist" }
-end
 
 -- focus / window navigation (tiling)
 awful.keyboard.append_global_keybindings({
@@ -983,12 +971,6 @@ awful.keyboard.append_global_keybindings({
         { description = "swap up", group = "client" }),
     awful.key({ modkey, "Shift" }, "Down",  function() awful.client.swap.bydirection("down")  end,
         { description = "swap down", group = "client" }),
-    -- Win+Tab / Win+Shift+Tab: step through the bottom taskbar's tabs in
-    -- order, minimized ones included (they get restored).
-    awful.key({ modkey }, "Tab", function() cycle_tabs(1) end,
-        { description = "next taskbar tab (incl. minimized)", group = "client" }),
-    awful.key({ modkey, "Shift" }, "Tab", function() cycle_tabs(-1) end,
-        { description = "previous taskbar tab (incl. minimized)", group = "client" }),
     awful.key({ modkey }, "u", awful.client.urgent.jumpto,
         { description = "jump to urgent window", group = "client" }),
     awful.key({ modkey, "Control" }, "n", function()
@@ -1018,8 +1000,44 @@ do
     client.connect_signal("request::activate", function(c, context, hints)
         if not USER_SWITCH[context] or not (hints and hints.raise) then return end
         if c.valid and not c.floating and not c.fullscreen and covered_by_maximized(c) then
+            -- On the max layout every tiled window already fills the screen,
+            -- so un-maximize the coverers instead of spreading maximized to
+            -- each window switched to (it outlives a later layout change).
+            local t = c.first_tag
+            if t and t.layout == awful.layout.suit.max then
+                for _, o in ipairs(c.screen.clients) do
+                    if o ~= c and o.maximized and o:isvisible() then o.maximized = false end
+                end
+                gears.timer.delayed_call(function() if c.valid then c:raise() end end)
+                return
+            end
             c.maximized = true
             gears.timer.delayed_call(function() if c.valid then c:raise() end end)
+        end
+    end)
+end
+
+-- Going fullscreen clears maximized (awesome core behaviour) and leaving
+-- fullscreen doesn't bring it back, so a maximized Firefox that toggled
+-- fullscreen (YouTube "f") dropped into the tiled layer under other
+-- maximized windows. Remember the state and restore it on exit.
+-- The core unsets maximized and sets fullscreen in one synchronous call, so a
+-- "maximized just dropped" flag cleared by delayed_call bridges the two.
+do
+    client.connect_signal("property::maximized", function(c)
+        if c.maximized then c._max_before_fs = nil; return end
+        if c.fullscreen then return end
+        c._max_dropped = true
+        gears.timer.delayed_call(function() if c.valid then c._max_dropped = nil end end)
+    end)
+    client.connect_signal("property::fullscreen", function(c)
+        if c.fullscreen then
+            if c.maximized or c._max_dropped then c._max_before_fs = true end
+        elseif c._max_before_fs then
+            c._max_before_fs = nil
+            gears.timer.delayed_call(function()
+                if c.valid and not c.fullscreen then c.maximized = true; c:raise() end
+            end)
         end
     end)
 end
@@ -1083,6 +1101,10 @@ do
     }
 end
 
+-- Win+Tab / Win+Shift+Tab: icon overlay over the taskbar's windows (same
+-- set and order, minimized included), switch on Win release (appswitch.lua).
+require("appswitch").setup { modkey = modkey }
+
 -- layout (tiling)
 awful.keyboard.append_global_keybindings({
     awful.key({ modkey }, "equal", function() awful.tag.incmwfact(0.05) end,
@@ -1097,9 +1119,9 @@ awful.keyboard.append_global_keybindings({
         { description = "more columns", group = "layout" }),
     awful.key({ modkey, "Control" }, "minus", function() awful.tag.incncol(-1, nil, true) end,
         { description = "fewer columns", group = "layout" }),
-    awful.key({ modkey }, "backslash", function() awful.layout.inc(1) end,
+    awful.key({ modkey }, "backslash", function() awful.layout.inc(1); require("osd").layout() end,
         { description = "next layout", group = "layout" }),
-    awful.key({ modkey, "Shift" }, "backslash", function() awful.layout.inc(-1) end,
+    awful.key({ modkey, "Shift" }, "backslash", function() awful.layout.inc(-1); require("osd").layout() end,
         { description = "previous layout", group = "layout" }),
 })
 

@@ -64,6 +64,7 @@ function M.setup(args)
         if not k then return end
         local g = per_app[k] or M.default
         if g ~= awesome.xkb_get_layout_group() then
+            require("osd").kbd_quiet()   -- automatic restore: no OSD
             awesome.xkb_set_layout_group(g)
         end
     end)

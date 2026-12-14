@@ -119,6 +119,44 @@ function M.show(kind, pct, muted, text)
     hide_timer:again()
 end
 
+-- Window layout switch: theme's layout icon + readable name, no bar.
+local LAYOUT_NAMES = {
+    tile = "Tile", tileleft = "Tile left", tilebottom = "Tile bottom", tiletop = "Tile top",
+    max = "Maximized", fullscreen = "Fullscreen", fairv = "Fair", fairh = "Fair horizontal",
+    dwindle = "Dwindle", spiral = "Spiral", floating = "Floating", magnifier = "Magnifier",
+    cornernw = "Corner",
+}
+function M.layout(l)
+    local name = (l or awful.layout.get(awful.screen.focused()) or {}).name or "?"
+    img.image = beautiful["layout_" .. name]
+    bar_box.visible = false
+    label.forced_width = nil
+    label.markup = string.format('<span foreground="%s">%s</span>', C.fg,
+        gears.string.xml_escape(LAYOUT_NAMES[name] or name))
+    popup.screen = awful.screen.focused()
+    popup.visible = true
+    hide_timer:again()
+end
+
+-- Keyboard layout (us/ru) switch. Programmatic switches (per-app restore on
+-- focus, fileopen's temporary us) call M.kbd_quiet() first so they stay silent.
+local GLib = require("lgi").GLib
+local kbd_quiet_until = 0
+function M.kbd_quiet(sec)
+    kbd_quiet_until = GLib.get_monotonic_time() + (sec or 0.4) * 1e6
+end
+function M.kbd_layout(text)
+    if awesome.startup or GLib.get_monotonic_time() < kbd_quiet_until then return end
+    img.image = ICONS.kbd
+    bar_box.visible = false
+    label.forced_width = nil
+    label.markup = string.format('<span foreground="%s">%s</span>', C.fg,
+        gears.string.xml_escape(text))
+    popup.screen = awful.screen.focused()
+    popup.visible = true
+    hide_timer:again()
+end
+
 -- Run a volume-changing command (or none), then show the sink state.
 function M.volume(cmd)
     local q = "wpctl get-volume @DEFAULT_AUDIO_SINK@"

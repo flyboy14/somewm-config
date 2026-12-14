@@ -1,0 +1,159 @@
+-- Win+Tab window switcher with an icon overlay (GNOME-style).
+--   require("appswitch").setup { modkey = "Mod4" }
+-- Hold Win, Tab / Shift+Tab (or Left/Right) moves the selection through the
+-- windows of the current workspace (same set and order as the bottom
+-- tasklist), releasing Win switches to the selected one. Esc cancels, Enter
+-- commits, mouse hover selects and click switches.
+local awful     = require("awful")
+local gears     = require("gears")
+local wibox     = require("wibox")
+local beautiful = require("beautiful")
+local dpi       = beautiful.xresources.apply_dpi
+local ui        = require("ui")
+local C         = ui.C
+
+local M = {}
+
+local ICON  = dpi(64)
+local TILE  = dpi(96)
+local list, idx, tiles = {}, 1, {}
+local cancelled, active = false, false
+local grabber
+
+local title = wibox.widget { widget = wibox.widget.textbox, halign = "center",
+    forced_width = dpi(480), ellipsize = "end" }
+local row = wibox.widget { layout = wibox.layout.fixed.horizontal, spacing = dpi(8) }
+
+local popup = awful.popup {
+    widget = {
+        { row, { title, top = dpi(10), widget = wibox.container.margin },
+          layout = wibox.layout.fixed.vertical },
+        margins = dpi(16),
+        widget  = wibox.container.margin,
+    },
+    bg           = C.bg,
+    border_width = dpi(1),
+    border_color = C.accent,
+    shape        = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(16)) end,
+    ontop        = true,
+    visible      = false,
+    placement    = awful.placement.centered,
+}
+popup._esc_ignore = true   -- our keygrabber eats Esc itself (escclose.lua)
+ui.on_accent(function(color) popup.border_color = color end)
+
+local function workspace_windows()
+    local s, out = awful.screen.focused(), {}
+    for _, c in ipairs(client.get(s)) do
+        if c.valid and not c.skip_taskbar and awful.widget.tasklist.filter.currenttags(c, s) then
+            out[#out + 1] = c
+        end
+    end
+    return out
+end
+
+local function render_selection()
+    for i, t in ipairs(tiles) do
+        local sel = i == idx
+        t.bg = sel and C.bg1 or "#00000000"
+        t.border_color = sel and C.accent or "#00000000"
+    end
+    local c = list[idx]
+    title.markup = c and string.format('<span foreground="%s">%s</span>', C.fg,
+        gears.string.xml_escape(c.name or c.class or "")) or ""
+end
+
+local function pick(i)
+    if #list == 0 then return end
+    idx = (i - 1) % #list + 1
+    render_selection()
+end
+
+local function commit(i)
+    if i then idx = i end
+    cancelled = false
+    grabber:stop()
+end
+
+local function build_tiles()
+    row:reset()
+    tiles = {}
+    for i, c in ipairs(list) do
+        local icon = awful.widget.clienticon(c)
+        icon.forced_width, icon.forced_height = ICON, ICON
+        local tile = wibox.widget {
+            { icon, halign = "center", valign = "center", widget = wibox.container.place },
+            forced_width  = TILE,
+            forced_height = TILE,
+            shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(12)) end,
+            border_width  = dpi(2),
+            widget        = wibox.container.background,
+        }
+        if c.minimized then tile.opacity = 0.5 end
+        tile:connect_signal("mouse::enter", function() pick(i) end)
+        tile:buttons { awful.button({}, 1, function() commit(i) end) }
+        tiles[i] = tile
+        row:add(tile)
+    end
+end
+
+local function mod_held(mod)
+    for _, m in ipairs(awesome._active_modifiers or {}) do
+        if m == mod then return true end
+    end
+    return false
+end
+
+function M.setup(args)
+    local modkey = (args and args.modkey) or "Mod4"
+    -- Watchdog: if the Win release never reaches the grabber, commit as soon
+    -- as Win is no longer held (same trick as Alt+Tab in rc.lua).
+    local watchdog
+    watchdog = gears.timer { timeout = 0.1, callback = function()
+        if not active then watchdog:stop(); return end
+        if not mod_held(modkey) then grabber:stop() end
+    end }
+
+    grabber = awful.keygrabber {
+        keybindings = {
+            awful.key { modifiers = { modkey }, key = "Tab", on_press = function() pick(idx + 1) end,
+                description = "switch windows (icon overlay)", group = "client" },
+            awful.key { modifiers = { modkey, "Shift" }, key = "Tab", on_press = function() pick(idx - 1) end,
+                description = "switch windows backwards", group = "client" },
+        },
+        keypressed_callback = function(_, _, key)
+            if key == "Escape" then cancelled = true; grabber:stop()
+            elseif key == "Return" or key == "KP_Enter" then commit()
+            elseif key == "Right" then pick(idx + 1)
+            elseif key == "Left" then pick(idx - 1)
+            end
+        end,
+        stop_key           = modkey,
+        stop_event         = "release",
+        start_callback     = function()
+            active, cancelled = true, false
+            list = workspace_windows()
+            idx = 1
+            for i, c in ipairs(list) do if c == client.focus then idx = i break end end
+            build_tiles()
+            render_selection()
+            popup.screen = awful.screen.focused()
+            popup.visible = #list > 0
+            watchdog:again()
+        end,
+        stop_callback      = function()
+            active = false
+            watchdog:stop()
+            popup.visible = false
+            local c = list[idx]
+            list, tiles = {}, {}
+            row:reset()
+            if cancelled or not (c and c.valid) or c == client.focus then return end
+            if c.minimized then c.minimized = false end
+            c:activate { raise = true, context = "tasklist" }
+        end,
+        export_keybindings = true,
+    }
+end
+
+return M
