@@ -813,10 +813,12 @@ awful.keyboard.append_global_keybindings({
     awful.key({ "Control", "Mod1" }, "r", function() awful.spawn("com.github.mohelm97.screenrecorder") end,
         { description = "screen recorder", group = "tools" }),
     -- Screenshots: grim (+ slurp for an area), straight to the clipboard.
-    awful.key({}, "Print", function() take_screenshot("full") end,
-        { description = "full screen → clipboard", group = "screenshot" }),
-    awful.key({ "Shift" }, "Print", function() take_screenshot("area") end,
-        { description = "select area → clipboard", group = "screenshot" }),
+    -- Screenshot editor, as on GNOME. Its name is split in strings: a literal
+    -- name trips somewm's X11 pre-scan popup.
+    awful.key({}, "Print", function() awful.spawn({ "flame" .. "shot", "full", "--clipboard" }) end,
+        { description = "full screen → clipboard (screenshot editor)", group = "screenshot" }),
+    awful.key({ "Shift" }, "Print", function() awful.spawn({ "flame" .. "shot", "gui" }) end,
+        { description = "select area (screenshot editor)", group = "screenshot" }),
     awful.key({ "Control" }, "Print", function() take_screenshot("area", true) end,
         { description = "select area → ~/Pictures/Screenshots + clipboard", group = "screenshot" }),
     awful.key({ modkey, "Control" }, "p", function()
@@ -1285,6 +1287,74 @@ ruled.client.connect_signal("request::rules", function()
         properties = { floating = true, ontop = true, raise = true },
     }
 
+    -- Screenshot editor's capture overlay: must cover the whole output (incl.
+    -- the bar), sit above everything and follow you across workspaces;
+    -- otherwise it lands at the workarea (y=26) and selections are offset.
+    local SHOT_CLASS = "^" .. "flame" .. "shot" .. "$"
+    ruled.client.append_rule {
+        id         = "screenshot-overlay",
+        rule       = { class = SHOT_CLASS },
+        properties = {
+            floating = true, fullscreen = true, ontop = true, sticky = true,
+            border_width = 0, titlebars_enabled = false,
+            skip_taskbar = true, size_hints_honor = false,
+            placement = function(c) c:geometry(c.screen.geometry) end,
+        },
+        callback = function(c)
+            -- re-pin after fullscreen/placement logic runs and keep it topmost
+            local function pin()
+                if not c.valid then return end
+                c:geometry(c.screen.geometry)
+                c.ontop = true
+                c:raise()
+            end
+            _G.shot_overlay = c
+            -- banners are compositor popups above any client: hide the ones on
+            -- screen until the overlay closes
+            c._hidden_banners = {}
+            for box in pairs(_G.banner_boxes or {}) do
+                if box.visible then
+                    box.visible = false
+                    table.insert(c._hidden_banners, box)
+                end
+            end
+            c:activate { context = "screenshot", raise = true }
+            gears.timer.delayed_call(pin)
+            c:connect_signal("property::geometry", function()
+                local g, sg = c:geometry(), c.screen.geometry
+                if g.x ~= sg.x or g.y ~= sg.y or g.width ~= sg.width or g.height ~= sg.height then
+                    pin()
+                end
+            end)
+        end,
+    }
+
+    -- While the overlay is up, anything else raised, mapped or made ontop is
+    -- pushed back under it.
+    do
+        local function reassert()
+            local fc = _G.shot_overlay
+            if fc and fc.valid then
+                gears.timer.delayed_call(function()
+                    if fc.valid then fc.ontop = true; fc:raise() end
+                end)
+            end
+        end
+        client.connect_signal("raised", function(c) if c ~= _G.shot_overlay then reassert() end end)
+        client.connect_signal("request::manage", function(c) if c ~= _G.shot_overlay then reassert() end end)
+        client.connect_signal("property::ontop", function(c) if c ~= _G.shot_overlay then reassert() end end)
+        client.connect_signal("request::unmanage", function(c)
+            if c == _G.shot_overlay then
+                _G.shot_overlay = nil
+                for _, box in ipairs(c._hidden_banners or {}) do
+                    local bn = box._private and box._private.notification
+                        and box._private.notification[1]
+                    if bn and not bn._private.is_destroyed then box.visible = true end
+                end
+            end
+        end)
+    end
+
     -- Password managers: always above other windows (incl. 1Password Quick Access).
     ruled.client.append_rule {
         id         = "passwords",
@@ -1474,9 +1544,13 @@ local notif_template = {
 }
 
 naughty.connect_signal("request::display", function(n)
+    -- no banners over the screenshot overlay (still kept in the panel history)
+    if _G.shot_overlay and _G.shot_overlay.valid then return end
     -- nor over the open clock panel: the notification lands in its list instead
     if barwidgets.center_open() then return end
     local box = naughty.layout.box { notification = n, widget_template = notif_template }
+    _G.banner_boxes = _G.banner_boxes or setmetatable({}, { __mode = "k" })
+    _G.banner_boxes[box] = true
     -- left click: open the app (default action + run-or-raise); right: dismiss
     box:buttons {
         awful.button({}, 1, function() barwidgets.open_notification(n) end),

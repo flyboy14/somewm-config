@@ -95,7 +95,7 @@ Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth · phone
 | Win+A | Claude quick ask |
 | Win+X | Notifications + calendar |
 | Alt+F3 | Clipboard history |
-| Print / Shift+Print / Ctrl+Print | Screenshot: full → clipboard / area → clipboard / area → file + clipboard |
+| Print / Shift+Print / Ctrl+Print | Screenshot: full → clipboard / flameshot editor / area → file + clipboard |
 | Win+Space | Switch keyboard layout |
 | Win+Shift+D | Toggle dimming of unfocused windows |
 | Win+Shift+Escape | Lock screen · Win+Shift+I: pause auto-lock |
@@ -127,7 +127,7 @@ Core: `somewm-git`, `lua-lgi`, `luajit`, `jq`, `curl`, `imagemagick`,
 `xdg-desktop-portal-wlr`, `xdg-desktop-portal-gtk`, `polkit-gnome`,
 `power-profiles-daemon` or `tuned-ppd`, `playerctl`.
 
-Optional, per module: `claude-code` (Claude widget), GSConnect (phone),
+Optional, per module: `flameshot` (screenshot editor), `claude-code` (Claude widget), GSConnect (phone),
 `pwvucontrol` (mixer), `tilix` (terminal), `1password`, `keepassxc`.
 
 ### Things to change for your setup
