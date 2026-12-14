@@ -12,6 +12,8 @@ local awful = require("awful")
 -- Bind letter/punctuation hotkeys by keycode so they also work in the ru
 -- layout. Must run before any awful.key is created (kbfix.lua).
 require("kbfix").install()
+-- Apps get their own systemd scope; compositor RSS watchdog (memguard.lua).
+local memguard = require("memguard")
 require("menufit")   -- submenus flip left/up at screen edges
 require("escclose").install()   -- Esc closes all open popups/menus/tooltips
 require("awful.autofocus")
@@ -269,7 +271,7 @@ awful.input.accel_speed           = 0.37
 -- here runs again on every reload unless guarded: tray-only apps have no
 -- client window, which defeats spawn.once, hence the pgrep guards.
 local function spawn_unless_running(name, cmd)
-    awful.spawn.with_shell("pgrep -x " .. name .. " >/dev/null || exec " .. cmd)
+    awful.spawn.with_shell("pgrep -x " .. name .. " >/dev/null || exec " .. memguard.scoped(cmd, name))
 end
 spawn_unless_running("1password", "/opt/1Password/1password --silent")
 spawn_unless_running("slack", "/usr/bin/slack --gtk-version=3 -s")
@@ -1506,6 +1508,42 @@ ruled.client.connect_signal("request::rules", function()
         rule       = { class = "^org%.telegram%.desktop$", name = "^Media viewer$" },
         properties = { floating = true },
     }
+
+    -- Telegram call windows (1:1 incoming/outgoing + group/video chats): float,
+    -- on top and on every workspace, so a ringing call is never hidden on "im".
+    -- Their title is just the contact/chat name (same as the main window's), so
+    -- tell them apart by the minimum-size aspect tdesktop sets: call panels
+    -- 380x520 (group stream 240x160) vs main window 380x480 (scaled alike).
+    do
+        local CALL_ASPECTS = { 520 / 380, 160 / 240 }
+        local function is_tg_call(c)
+            if c.class ~= "org.telegram.desktop" or c.name == "Media viewer" then return false end
+            local h = c.size_hints or {}
+            local w, ht = h.min_width, h.min_height
+            if not (w and ht and w > 0) then return false end
+            for _, a in ipairs(CALL_ASPECTS) do
+                if math.abs(ht / w - a) < 0.03 then return true end
+            end
+            return false
+        end
+        local function make_call(c)
+            if c._tg_call or not c.valid or not is_tg_call(c) then return end
+            c._tg_call = true
+            c.floating, c.ontop, c.sticky = true, true, true
+            awful.placement.centered(c, { honor_workarea = true })
+            c:raise()
+        end
+        _G.tg_make_call = make_call
+        ruled.client.append_rule {
+            id       = "telegram-call",
+            rule     = { class = "^org%.telegram%.desktop$" },
+            callback = function(c)
+                make_call(c)
+                -- min size can arrive with a later commit: check once more
+                gears.timer.start_new(0.5, function() make_call(c) end)
+            end,
+        }
+    end
 
     -- Terminals: always floating + on top (Mod4+f / Mod4+t still toggle per window).
     -- class values are Lua patterns, so escape and anchor the literal app_ids.
