@@ -109,7 +109,7 @@ end
 
 local menu
 local function show_menu()
-    if menu then menu:hide(); menu = nil; return end
+    if menu and menu.wibox.visible then menu:hide(); menu = nil; return end
     local items = {}
     local any = false
     for _, d in ipairs(devices) do
@@ -133,7 +133,6 @@ local function show_menu()
     end }
     items[#items + 1] = { "GSConnect settings…", function() awful.spawn(EXT .. "/gsconnect-preferences") end }
     menu = require("ui").track(awful.menu { items = items, theme = { width = dpi(240) } }, "gsconnect")
-    menu:connect_signal("property::visible", function(m) if not m.visible then menu = nil end end)
     menu:show()
 end
 M.menu = show_menu

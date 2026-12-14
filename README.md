@@ -15,26 +15,34 @@ keyboard layout.
 ## What's in it
 
 **Bar (top)**: workspaces · run prompt · VPN + public IP · clock with weather
-(click: notifications, calendar, weather, world clocks) · CPU/RAM/disk ·
-Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth · phone
-(GSConnect) · volume · battery + power profile.
+and privacy indicators (click: notifications, calendar, weather, world clocks) ·
+CPU/RAM/disk · Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth ·
+phone (GSConnect) · removable drives · volume · battery + power profile.
 **Taskbar (bottom)**: the windows of the current workspace as tabs.
+
+Bar widgets have no background of their own: a rounded highlight appears on
+hover, a stronger one while a button is held, and it stays on while the widget's
+menu or panel is open (also when opened by a hotkey). Tags, taskbar tabs and tray
+icons get the same highlight. Tooltips show status only, no click hints.
 
 | Module | What it does |
 |---|---|
 | `rc.lua` | Main config: theme, bars, rules, keys, autostart, idle lock |
 | `workspaces.lua` | 8 static workspaces, apps sent to their workspace (static map + learned per app, or pinned), the no-focus-stealing guard, link and tray-click exceptions |
 | `runorraise.lua` | Run-or-raise hotkeys (a native stand-in for jumpapp, which is X11-only) |
-| `barwidgets.lua` | Clock panel (notification history, calendar, world clocks), CPU/RAM/disk, notification banners |
+| `barwidgets.lua` | Clock panel (notification history with a DND toggle, Privacy card, calendar, world clocks), CPU/RAM/disk, notification banners |
+| `sharedetect.lua` | Privacy indicators in the clock: red screen-share, mic and camera icons while they're in use (a grey crossed mic when the mic is captured but muted). Screen sharing turns Do Not Disturb on (and off again, unless you'd set it yourself). The clock panel's Privacy card has Stop sharing, mic Mute and Show app buttons |
 | `claude.lua` + `claude-usage.sh` | [Claude Code](https://claude.com/claude-code) widget: session states (busy / waiting / idle), alerts, quick-ask popup (`claude -p`), jump to a session's terminal, today's token usage with a rough USD estimate at API prices |
 | `weather.lua` | Open-Meteo weather in the clock and the panel |
 | `vpn.lua` | NetworkManager VPN switcher + public IP and flag |
 | `netwidgets.lua` | Wi-Fi and Bluetooth icons with menus (nmcli, BlueZ over D-Bus) |
-| `volume.lua` | Volume: click to mute, scroll to change, right-click for the output device |
+| `volume.lua` | Volume: click to mute, scroll to change (touchpad-friendly: several scroll events per step), right-click for devices; a red crossed mic when the mic is muted and no app captures it |
 | `battery.lua` + `powerprofile.lua` | Battery icon with the power profile (power-profiles-daemon / tuned-ppd); the theme accent follows the profile |
 | `osd.lua` | Volume / brightness / mic popup |
 | `clipboard.lua` | Clipboard history (cliphist) with a picker on Alt+F3 |
 | `wallpaper.lua` | Wallpaper picker (right-click the desktop) |
+| `drives.lua` | Removable drives: an eject icon while one is plugged in, with a menu to mount, open, unmount (LUKS-aware) |
+| `fileopen.lua` + `extras/bin/worker-open` | Opens folders in the running Worker file manager instead of a new window |
 | `gsconnect.lua` + `remotedesktop.lua` | GSConnect (KDE Connect) without GNOME Shell: phone battery, actions, clipboard sync, and remote input from the phone |
 | `dim.lua` | Darkens unfocused windows |
 | `barfade.lua` | See-through bars that turn solid when a window touches them |
@@ -42,11 +50,14 @@ Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth · phone
 | `kbfix.lua` | Binds letter keys by keycode, so hotkeys also work on the Russian layout |
 | `kblayout.lua` | Remembers the keyboard layout per app |
 | `escclose.lua` | Esc closes any open popup, menu or panel |
-| `cursorhide.lua` | Hides the mouse pointer after 10 s without motion |
+| `cursorhide.lua` | Hides the mouse pointer after 4 s without motion |
+| `mousewarp.lua` | The pointer follows keyboard focus (Alt+Tab, launches, run-or-raise) and centres on pickers; never on mouse-driven focus, so fast mouse moves don't jump |
+| `menufit.lua` | Keeps every menu on screen: menus open at the pointer, nudged in only when needed, and submenus open to the left / upwards at screen edges |
 | `dbuswatch.lua` | Shared D-Bus subscriptions (NetworkManager, BlueZ, power profiles) |
-| `ui.lua` | Shared palette and helpers |
-| `traystyle.lua`, `bartext.lua`, `textutil.lua`, `keyrepeat.lua`, `kbdlight.lua` | Small helpers |
-| `extras/` | Firefox link relay and xdg-desktop-portal routing (see below) |
+| `ui.lua` | Shared palette and helpers: hover highlight (`ui.hover`, `ui.hover_attach`, `ui.track`), menu placement, layered icons |
+| `traystyle.lua` | Tray icon spacing, desaturation and per-icon hover highlight |
+| `bartext.lua`, `textutil.lua`, `keyrepeat.lua`, `kbdlight.lua` | Small helpers |
+| `extras/` | Firefox link relay, Worker folder opener and xdg-desktop-portal routing (see below) |
 
 ## Behaviour worth knowing
 
@@ -68,6 +79,14 @@ Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth · phone
   shown.
 - Password managers (KeePassXC, 1Password), the volume mixer and terminals float
   on top.
+- **Mouse**: bar widgets open their panel or menu on left and right click alike
+  (the clock opens the notifications panel either way; DND is a button in the
+  panel). Bluetooth: left click toggles power, right click opens the devices
+  menu. Keyboard layout: left / right click cycle forward / back.
+- **Privacy**: while the screen is shared, notifications are held (DND). The
+  red icons in the clock only show state; the controls are in the clock
+  panel's Privacy card, so nothing stops by a stray click. A camera can't be
+  released from outside the app that holds it, so its button jumps to that app.
 
 ## Keys
 
@@ -97,6 +116,7 @@ Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth · phone
 | Alt+F3 | Clipboard history |
 | Print / Shift+Print / Ctrl+Print | Screenshot: full → clipboard / flameshot editor / area → file + clipboard |
 | Win+Space | Switch keyboard layout |
+| Fn+F1 | Mute (this T14 sends XF86WakeUp + F1 for it; a plain F1 still reaches apps) |
 | Win+Shift+D | Toggle dimming of unfocused windows |
 | Win+Shift+Escape | Lock screen · Win+Shift+I: pause auto-lock |
 | Win+Ctrl+R | Reload the config (windows survive) |
@@ -125,7 +145,8 @@ Core: `somewm-git`, `lua-lgi`, `luajit`, `jq`, `curl`, `imagemagick`,
 `networkmanager`, `pipewire` + `wireplumber` (`wpctl`, `pactl`),
 `wl-clipboard`, `cliphist`, `grim`, `slurp`, `swayidle`,
 `xdg-desktop-portal-wlr`, `xdg-desktop-portal-gtk`, `polkit-gnome`,
-`power-profiles-daemon` or `tuned-ppd`, `playerctl`.
+`power-profiles-daemon` or `tuned-ppd`, `playerctl`, `psmisc` (`fuser`, camera
+indicator), `dbus` (`dbus-monitor`, screen-share detection).
 
 Optional, per module: `flameshot` (screenshot editor), `claude-code` (Claude widget), GSConnect (phone),
 `pwvucontrol` (mixer), `tilix` (terminal), `1password`, `keepassxc`.
@@ -156,6 +177,12 @@ Some somewm behaviours this config works around (they're commented in the code):
   a reload.
 - Popups are placed by the compositor. Set `preferred_positions` instead of
   `x`/`y`.
+- `awful.menu` submenus always open to the right, top-aligned, with no screen-edge
+  flipping (`menufit.lua` fixes that). An `awful.menu` object never emits
+  `property::visible`; its `.wibox` does.
+- Widget shapes ignore `cr:translate()` (bake offsets into the path), and a
+  shape clips the container's children. Every shape is re-evaluated on each bar
+  relayout, so idle widgets shouldn't keep one (`ui.hover` sets it only while lit).
 
 ## License
 

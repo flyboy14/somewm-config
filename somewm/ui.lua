@@ -145,7 +145,9 @@ end
 local tracked  = {}   -- key -> weak set of popups/menus
 local hovering = {}   -- key -> weak set of repaint functions
 local function is_active(key)
-    for o in pairs(tracked[key] or {}) do if o.visible then return true end end
+    for o in pairs(tracked[key] or {}) do
+        if (o.wibox and o.wibox.visible) or (not o.wibox and o.visible) then return true end
+    end
     return false
 end
 local function repaint(key)
@@ -155,7 +157,9 @@ function M.track(obj, key)
     tracked[key] = tracked[key] or setmetatable({}, { __mode = "k" })
     if tracked[key][obj] then return obj end
     tracked[key][obj] = true
-    obj:connect_signal("property::visible", function() repaint(key) end)
+    -- awful.menu objects never emit property::visible; their wibox does
+    local src = (obj.wibox and obj.wibox.connect_signal) and obj.wibox or obj
+    src:connect_signal("property::visible", function() repaint(key) end)
     repaint(key)
     return obj
 end

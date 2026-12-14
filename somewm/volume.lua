@@ -52,6 +52,11 @@ pactl -f json list sources | jq -r '.[] | select((.monitor_source // "") == "" a
   ["I", .name, .description, (.mute|tostring)] | @tsv'
 ]]
 
+local function captured()
+    local ok, sd = pcall(require, "sharedetect")
+    return ok and sd.mic or false
+end
+
 local function render()
     local img, txt
     if st.pct == nil then img, txt = I.zero, ""
@@ -64,7 +69,9 @@ local function render()
         w.txt.markup = cfg.show_percent and txt ~= ""
             and string.format('<span foreground="%s">%s</span>', st.muted and C.dim or C.fg, txt) or ""
         w.txt.visible = cfg.show_percent and txt ~= ""
-        w.mic.visible = st.mic_muted and st.source_desc ~= nil
+        -- muted mic: red mark here only while no app captures it; while one
+        -- does, the clock's grey crossed mic (sharedetect.lua) shows it instead
+        w.mic.visible = st.mic_muted and st.source_desc ~= nil and not captured()
     end
 end
 
@@ -136,7 +143,7 @@ end
 
 local menu
 local function show_menu()
-    if menu then menu:hide(); menu = nil; return end
+    if menu and menu.wibox.visible then menu:hide(); menu = nil; return end
     local items = {
         { (st.muted and "Unmute" or "Mute") .. " output", M.toggle_mute },
         { (st.mic_muted and "Unmute" or "Mute") .. " microphone", M.toggle_mic },
@@ -159,7 +166,6 @@ local function show_menu()
     items[#items + 1] = { "Input", ins }
     items[#items + 1] = { "Sound settings…", M.mixer }
     menu = require("ui").track(awful.menu { items = items, theme = { width = dpi(300) } }, "volume")
-    menu:connect_signal("property::visible", function(m) if not m.visible then menu = nil end end)
     menu:show()
 end
 M.menu = show_menu
@@ -213,6 +219,7 @@ function M.setup(args)
     for k, v in pairs(args or {}) do cfg[k] = v end
     if started then return end
     started = true
+    awesome.connect_signal("sharedetect::mic", function() render() end)
 
     local pending = gears.timer { timeout = 0.15, single_shot = true, callback = M.refresh }
     local pid, dying
