@@ -134,6 +134,66 @@ function M.menu_coords(items, theme)
     }
 end
 
+-- Bar widgets: no background of their own (they follow the bar); a rounded
+-- highlight appears on hover and a stronger one while a button is held.
+--   ui.hover(widget, { inset = 3, pad = 3, key = "volume" })
+-- inset: vertical gap above/below the highlight (full-height bar items use 3
+-- to match the 20px pills); pad: horizontal padding added inside it.
+-- key: the widget also stays lit while any popup/menu registered under that
+-- key with ui.track(obj, key) is visible, however it was opened (click or a
+-- hotkey such as Mod4+x / Mod4+a).
+local tracked  = {}   -- key -> weak set of popups/menus
+local hovering = {}   -- key -> weak set of repaint functions
+local function is_active(key)
+    for o in pairs(tracked[key] or {}) do if o.visible then return true end end
+    return false
+end
+local function repaint(key)
+    for fn in pairs(hovering[key] or {}) do fn() end
+end
+function M.track(obj, key)
+    tracked[key] = tracked[key] or setmetatable({}, { __mode = "k" })
+    if tracked[key][obj] then return obj end
+    tracked[key][obj] = true
+    obj:connect_signal("property::visible", function() repaint(key) end)
+    repaint(key)
+    return obj
+end
+local function mix(a, b, t)
+    local function rgb(h) h = h:gsub("#", "")
+        return tonumber(h:sub(1, 2), 16), tonumber(h:sub(3, 4), 16), tonumber(h:sub(5, 6), 16) end
+    local r1, g1, b1 = rgb(a)
+    local r2, g2, b2 = rgb(b)
+    return string.format("#%02x%02x%02x", r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t)
+end
+function M.hover(w, opts)
+    opts = opts or {}
+    local wibox = require("wibox")
+    local dpi = beautiful.xresources.apply_dpi
+    local inset, pad = opts.inset or 0, opts.pad or 0
+    local inner = pad > 0 and wibox.container.margin(w, pad, pad, 0, 0) or w
+    local bg = wibox.container.background(inner)
+    bg.shape = function(cr, ww, h)
+        cr:translate(0, inset)
+        gears.shape.rounded_rect(cr, ww, h - 2 * inset, dpi(4))
+    end
+    local inside, held = false, false
+    local function paint()
+        bg.bg = held and mix(M.C.bg1, M.C.fg, 0.12)
+            or (inside or (opts.key and is_active(opts.key))) and M.C.bg1 or nil
+    end
+    if opts.key then
+        hovering[opts.key] = hovering[opts.key] or setmetatable({}, { __mode = "k" })
+        hovering[opts.key][paint] = true
+        bg._hover_paint = paint   -- keep the weakly held painter alive with the widget
+    end
+    bg:connect_signal("mouse::enter", function() inside = true; paint() end)
+    bg:connect_signal("mouse::leave", function() inside, held = false, false; paint() end)
+    bg:connect_signal("button::press", function() held = true; paint() end)
+    bg:connect_signal("button::release", function() held = false; paint() end)
+    return bg
+end
+
 function M.rounded(r)
     return function(cr, w, h) gears.shape.rounded_rect(cr, w, h, r) end
 end

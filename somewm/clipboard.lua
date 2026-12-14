@@ -26,7 +26,7 @@ local cfg = {
     max_items = 450,
     preview   = 55,     -- chars shown per row (rows also ellipsize to width)
     rows      = 14,     -- visible rows
-    wheel_step = 3,     -- rows per mouse-wheel notch (moves the view, not the selection)
+    wheel_step = 1,     -- rows per mouse-wheel notch (moves the view, not the selection)
     width     = dpi(560),
     cycle_timeout = 4,  -- s of Alt+1/Alt+3 idleness before the snapshot resets
 }
@@ -541,7 +541,7 @@ M._grabber = function() return grabber end
 
 function M.toggle()
     if popup and popup.visible then return close() end
-    local s = awful.screen.focused()
+    local s = mouse.screen or awful.screen.focused()
     if not popup then
         popup = awful.popup {
             widget        = wibox.widget.textbox(),
@@ -564,11 +564,21 @@ function M.toggle()
         state.items = items
         apply_filter()
         render()
-        local wa, bw = s.workarea, popup.border_width or 0
+        -- opens at the pointer (top-left corner), kept on the pointer's
+        -- screen, same as the app launcher (launcher.lua)
+        local function place()
+            local m, wa = mouse.coords(), s.workarea
+            local bw = popup.border_width or 0
+            local w = cfg.width + 2 * bw
+            local h = (popup.height > 1 and popup.height or dpi(560)) + 2 * bw
+            popup.x = math.max(wa.x, math.min(m.x, wa.x + wa.width - w))
+            popup.y = math.max(wa.y, math.min(m.y, wa.y + wa.height - h))
+        end
         popup.screen = s
-        popup.x = wa.x + math.floor((wa.width - cfg.width - 2 * bw) / 2)
-        popup.y = wa.y + math.floor(wa.height * 0.12)
+        place()
         popup.visible = true
+        -- re-clamp once the real height is known
+        gears.timer.delayed_call(function() if popup.visible then place() end end)
         grabber = awful.keygrabber {
             autostart = true,
             keypressed_callback = function(_, mods, key)

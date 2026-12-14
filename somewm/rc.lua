@@ -430,24 +430,28 @@ do
     end
     mykbdlayout = wibox.widget {
         { text, left = dpi(7), right = dpi(7), widget = wibox.container.margin },
-        bg     = beautiful.bg_focus,
         shape  = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(4)) end,
         widget = wibox.container.background,
     }
     local function wrapped()
         return wibox.widget { mykbdlayout, top = dpi(3), bottom = dpi(3), widget = wibox.container.margin }
     end
+    -- left click: next layout, right click: previous
+    local function step(d)
+        local n = math.max(#groups(), 1)
+        awesome.xkb_set_layout_group(((awesome.xkb_get_layout_group() or 0) + d) % n)
+    end
     mykbdlayout:buttons {
-        awful.button({}, 1, function()
-            local n = math.max(#groups(), 1)
-            awesome.xkb_set_layout_group(((awesome.xkb_get_layout_group() or 0) + 1) % n)
-        end),
+        awful.button({}, 1, function() step(1) end),
+        awful.button({}, 3, function() step(-1) end),
     }
     awesome.connect_signal("xkb::group_changed", update)
     awesome.connect_signal("xkb::map_changed", update)
     update()
     mykbdlayout = wrapped()
 end
+
+local ui = require("ui")   -- after beautiful.init: ui reads the theme palette
 
 -- Fires once per screen at startup AND on monitor hotplug. Restore saved tags
 -- if this connector was previously seen; otherwise create the default set.
@@ -667,10 +671,10 @@ screen.connect_signal("request::desktop_decoration", function(s)
                 { widget = wibox.container.margin, left = dpi(8), s.mypromptbox },
             },
             {
-                {
-                    vpn.ip_widget(),
-                    barwidgets.clock(s),
-                    barwidgets.metrics(),
+                {   -- pills: no own background, highlight on hover (ui.hover)
+                    ui.hover(vpn.ip_widget(), { key = "vpn" }),
+                    ui.hover(barwidgets.clock(s), { key = "clock" }),
+                    ui.hover(barwidgets.metrics()),
                     spacing = dpi(6),
                     layout  = wibox.layout.fixed.horizontal,
                 },
@@ -681,7 +685,7 @@ screen.connect_signal("request::desktop_decoration", function(s)
             {
                 layout = wibox.layout.fixed.horizontal,
                 spacing = dpi(10),
-                claude.widget(),
+                ui.hover(claude.widget(), { inset = 3, pad = 3, key = "claude" }),
                 {
                     {
                         base_size = dpi(16),
@@ -690,19 +694,20 @@ screen.connect_signal("request::desktop_decoration", function(s)
                     top = dpi(5), bottom = dpi(5), left = dpi(8), right = dpi(4),
                     widget = wibox.container.margin,
                 },
-                {
-                    mykbdlayout,          -- right after the systray
-                    netw.wifi(),
-                    netw.bluetooth(),
-                    gsc.widget(),
-                    volume.widget(),
-                    battery.widget(),
-                    spacing = dpi(8),
+                {   -- spacing 2 + pad 3 each side keeps the old 8px rhythm
+                    ui.hover(mykbdlayout),          -- right after the systray
+                    ui.hover(netw.wifi(),      { inset = 3, pad = 3, key = "wifi" }),
+                    ui.hover(netw.bluetooth(), { inset = 3, pad = 3, key = "bluetooth" }),
+                    ui.hover(gsc.widget(),     { inset = 3, pad = 3, key = "gsconnect" }),
+                    ui.hover(volume.widget(),  { inset = 3, pad = 3, key = "volume" }),
+                    ui.hover(battery.widget(), { inset = 3, pad = 3 }),
+                    spacing = dpi(2),
                     layout  = wibox.layout.fixed.horizontal,
                 },
                 {   -- layout icon at 16px, same as the status icons
-                    s.mylayoutbox,
-                    top = dpi(5), bottom = dpi(5), left = dpi(4), right = dpi(8),
+                    ui.hover(wibox.widget { s.mylayoutbox, top = dpi(5), bottom = dpi(5), left = dpi(3), right = dpi(3),
+                               widget = wibox.container.margin }, { inset = 3 }),
+                    left = dpi(1), right = dpi(5),
                     widget = wibox.container.margin,
                 },
             },
@@ -779,7 +784,8 @@ awful.keyboard.append_global_keybindings({
 awful.keyboard.append_global_keybindings({
     awful.key({ modkey }, "a", function() claude.toggle() end,
         { description = "Claude quick ask", group = "launcher" }),
-    awful.key({ "Mod1" }, "F2", function() workspaces.note_launch(); require("rofi").drun() end,
+    -- native launcher (launcher.lua); launch() calls note_launch itself. rofi.lua kept.
+    awful.key({ "Mod1" }, "F2", function() require("launcher").toggle() end,
         { description = "app launcher", group = "launcher" }),
     awful.key({ modkey }, "r", function()
             workspaces.note_launch(); awful.screen.focused().mypromptbox:run()

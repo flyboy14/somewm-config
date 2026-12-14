@@ -193,7 +193,7 @@ local function show_menu()
     items[#items + 1] = { "Edit connections…", function()   -- nm-connection-editor isn't installed
         awful.spawn({ os.getenv("TERMINAL") or "tilix", "-e", "nmtui-edit" })
     end }
-    menu = awful.menu { items = items, theme = { width = dpi(220) } }
+    menu = require("ui").track(awful.menu { items = items, theme = { width = dpi(220) } }, "vpn")
     menu:show()
 end
 
@@ -246,7 +246,6 @@ function M.ip_widget()
             left = dpi(10), right = dpi(10),
             widget = wibox.container.margin,
         },
-        bg     = C.bg1,
         shape  = function(cr, wd, h) gears.shape.rounded_rect(cr, wd, h, dpi(4)) end,
         widget = wibox.container.background,
     }

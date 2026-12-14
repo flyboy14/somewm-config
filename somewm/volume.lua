@@ -139,7 +139,7 @@ local function show_menu()
     items[#items + 1] = { "Output", outs }
     items[#items + 1] = { "Input", ins }
     items[#items + 1] = { "Sound settings…", M.mixer }
-    menu = awful.menu { items = items, theme = { width = dpi(300) } }
+    menu = require("ui").track(awful.menu { items = items, theme = { width = dpi(300) } }, "volume")
     menu:connect_signal("property::visible", function(m) if not m.visible then menu = nil end end)
     menu:show()
 end

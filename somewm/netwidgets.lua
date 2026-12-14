@@ -129,7 +129,7 @@ local SCAN_CMD = "nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID dev wifi list --rescan
 local wifi_menu
 local function wifi_show_menu()
     if wifi_menu then wifi_menu:hide(); wifi_menu = nil; return end
-    local loading = awful.menu { items = { { "Loading…", function() end } }, theme = { width = dpi(260) } }
+    local loading = require("ui").track(awful.menu { items = { { "Loading…", function() end } }, theme = { width = dpi(260) } }, "wifi")
     loading:show()
     if wifi.enabled then awful.spawn({ "nmcli", "dev", "wifi", "rescan" }, false) end
     awful.spawn.easy_async_with_shell(KNOWN_CMD .. "echo ---\n" .. (wifi.enabled and SCAN_CMD or "true"), function(out)
@@ -183,7 +183,7 @@ local function wifi_show_menu()
             awful.spawn.easy_async({ "nmcli", "dev", "wifi", "rescan" }, function() end)
         end }
         items[#items + 1] = { "Network settings (nmtui)…", function() awful.spawn(cfg.terminal .. " -e nmtui") end }
-        wifi_menu = awful.menu { items = items, theme = { width = dpi(280) } }
+        wifi_menu = require("ui").track(awful.menu { items = items, theme = { width = dpi(280) } }, "wifi")
         wifi_menu:connect_signal("property::visible", function(m) if not m.visible then wifi_menu = nil end end)
         wifi_menu:show()
     end)
@@ -294,7 +294,7 @@ local function bt_show_menu()
         items[#items + 1] = { label, function() bt_toggle_device(d) end }
     end
     if #bt.devices == 0 then items[#items + 1] = { "(no paired devices)", function() end } end
-    bt_menu = awful.menu { items = items, theme = { width = dpi(260) } }
+    bt_menu = require("ui").track(awful.menu { items = items, theme = { width = dpi(260) } }, "bluetooth")
     bt_menu:connect_signal("property::visible", function(m) if not m.visible then bt_menu = nil end end)
     bt_menu:show()
 end

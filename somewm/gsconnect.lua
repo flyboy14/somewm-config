@@ -132,7 +132,7 @@ local function show_menu()
         gears.timer.start_new(3, function() M.refresh(); return false end)
     end }
     items[#items + 1] = { "GSConnect settings…", function() awful.spawn(EXT .. "/gsconnect-preferences") end }
-    menu = awful.menu { items = items, theme = { width = dpi(240) } }
+    menu = require("ui").track(awful.menu { items = items, theme = { width = dpi(240) } }, "gsconnect")
     menu:connect_signal("property::visible", function(m) if not m.visible then menu = nil end end)
     menu:show()
 end

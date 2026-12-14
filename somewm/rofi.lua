@@ -19,6 +19,8 @@ configuration {
     show-icons: true;
     icon-theme: "zafiro-dark";
     drun-display-format: "{name}";
+    /* scroll-method stays 0 (page): 1 keeps the selection centred, which with
+       -hover-select loops (row under pointer selected → list shifts → repeat) */
 }
 * {
     bg: %s; bg1: %s; fg: %s; dim: %s; accent: %s;
@@ -44,7 +46,11 @@ inputbar {
 }
 prompt { text-color: @accent; }
 entry { placeholder: "Search apps"; placeholder-color: @dim; cursor: text; }
-listview { lines: 9; columns: 1; fixed-height: false; scrollbar: false; spacing: 2px; }
+listview { lines: 9; columns: 1; fixed-height: false; spacing: 2px;
+           scrollbar: true; scrollbar-width: 6px; }
+/* same look as the clipboard picker: slim rounded track + dim thumb */
+scrollbar { background-color: @bg1; handle-color: @dim; handle-width: 6px;
+            handle-rounded-corners: true; border-radius: 3px; margin: 0 0 0 6px; }
 element { padding: 6px 10px; border-radius: 6px; spacing: 10px; }
 element selected.normal, element selected.active { background-color: @bg1; text-color: @accent; }
 element normal.active, element alternate.active { text-color: @accent; }

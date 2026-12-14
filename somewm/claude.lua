@@ -1152,6 +1152,7 @@ function M.toggle(s)
             border_color  = C.brand,
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
+        require("ui").track(popup, "claude")
         popup:connect_signal("property::visible", function()
             if not popup.visible then awful.keygrabber.stop() end
         end)
@@ -1313,6 +1314,7 @@ function M.toggle_panel()
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
         panel:connect_signal("mouse::leave", function() panel.visible = false end)
+        require("ui").track(panel, "claude")
     end
     if panel.visible then panel.visible = false return end
     if popup and popup.visible then popup.visible = false end

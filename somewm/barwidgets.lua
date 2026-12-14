@@ -202,7 +202,6 @@ function M.metrics()
             left = dpi(10), right = dpi(10),
             widget = wibox.container.margin,
         },
-        bg     = C.bg1,
         shape  = function(cr, wd, h) gears.shape.rounded_rect(cr, wd, h, dpi(4)) end,
         widget = wibox.container.background,
     }
@@ -626,6 +625,7 @@ local function toggle_popup(s)
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
         popup:connect_signal("mouse::leave", function() popup.visible = false end)
+        require("ui").track(popup, "clock")
     end
     if popup.visible then
         popup.visible = false
@@ -733,7 +733,6 @@ function M.clock(s, args)
             },
             left = dpi(8), right = dpi(8), widget = wibox.container.margin,
         },
-        bg     = beautiful.clock_bg or C.bg1,
         shape  = rounded(dpi(4)),
         widget = wibox.container.background,
     }
