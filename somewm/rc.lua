@@ -282,6 +282,22 @@ if gears.filesystem.file_executable(polkit_agent) then
     spawn_unless_running("polkit-gnome-au", polkit_agent)   -- comm is cut to 15 chars
 end
 
+-- Portals race somewm's own dbus-update-activation-environment at login: one
+-- started a moment too early has no WAYLAND_DISPLAY/DISPLAY and passes that
+-- to every app it launches (Telegram "Open with" → VLC without a display falls
+-- back to its console UI and quits). Restart any such portal once the session
+-- environment is in place.
+gears.timer.start_new(5, function()
+    awful.spawn.with_shell([[
+        for s in xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr; do
+            p=$(systemctl --user show -p MainPID --value $s.service)
+            [ "${p:-0}" -gt 0 ] || continue
+            tr '\0' '\n' < /proc/$p/environ | grep -q '^WAYLAND_DISPLAY=' \
+                || systemctl --user restart $s.service
+        done]])
+    return false
+end)
+
 -- Locking: lock before suspend/hibernate (lid close; swayidle holds a logind
 -- delay lock until the lock is up), lock after 10 min idle, screen off at 11.
 -- Video/meeting apps that inhibit idle pause the timers: Wayland idle-inhibit
