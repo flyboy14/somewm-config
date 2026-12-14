@@ -119,7 +119,8 @@ beautiful.taglist_fg_urgent  = "#fb4934"
 beautiful.tasklist_bg_urgent = "#562f2b"
 beautiful.tasklist_fg_urgent = "#fb4934"
 beautiful.bg_systray = "#00000000"   -- tray follows the bar's (dynamic) background, barfade.lua
-require("traystyle").setup { spacing = beautiful.xresources.apply_dpi(13) }  -- tray icon spacing (was 9) + desaturation
+-- tray icon spacing 7 + 3px hover padding each side = the old 13px gaps; desaturation
+require("traystyle").setup { spacing = beautiful.xresources.apply_dpi(7) }
 -- Maximized (and fullscreen) windows are borderless: somewm's default. The
 -- border isn't recomputed when maximized changes, so ask for it explicitly.
 client.connect_signal("property::maximized", function(c)
@@ -550,14 +551,21 @@ screen.connect_signal("request::desktop_decoration", function(s)
             {
                 {
                     {
-                        { id = "icon_role", widget = wibox.widget.imagebox },
-                        { id = "text_role", widget = wibox.widget.textbox },
-                        layout = wibox.layout.fixed.horizontal,
+                        {
+                            { id = "icon_role", widget = wibox.widget.imagebox },
+                            { id = "text_role", widget = wibox.widget.textbox },
+                            layout = wibox.layout.fixed.horizontal,
+                        },
+                        left   = dpi(6),
+                        right  = dpi(6),
+                        top    = dpi(2),  -- balances the underline, keeps text centred
+                        widget = wibox.container.margin,
                     },
-                    left   = dpi(6),
-                    right  = dpi(6),
-                    top    = dpi(2),  -- balances the underline, keeps text centred
-                    widget = wibox.container.margin,
+                    -- hover highlight inside the underline margin (a shape clips
+                    -- its children, so outside it would cut the underline off):
+                    -- 24px tall here; insets 3/1 make it bar rows 3..22
+                    id     = "hover_role",
+                    widget = wibox.container.background,
                 },
                 id     = "underline",  -- margin colour paints the bottom strip
                 bottom = dpi(2),
@@ -566,6 +574,7 @@ screen.connect_signal("request::desktop_decoration", function(s)
             id     = "background_role",
             widget = wibox.container.background,
             create_callback = function(self, t)
+                require("ui").hover_attach(self:get_children_by_id("hover_role")[1], { inset_top = 3, inset_bottom = 1 })
                 self:get_children_by_id("underline")[1].color = t.selected and require("ui").C.border or "#00000000"
             end,
             update_callback = function(self, t)
@@ -605,6 +614,7 @@ screen.connect_signal("request::desktop_decoration", function(s)
         widget_template = {
             {
             {
+            {
                 {
                     { id = "icon_role", widget = awful.widget.clienticon },
                     id     = "icon_margin_role",
@@ -641,6 +651,9 @@ screen.connect_signal("request::desktop_decoration", function(s)
                 },
                 layout = wibox.layout.fixed.horizontal,
             },
+            id     = "hover_role",   -- hover highlight above the underline (shape clips children)
+            widget = wibox.container.background,
+            },
             id     = "underline",  -- focused window = same orange strip as the selected tag
             bottom = dpi(2),
             widget = wibox.container.margin,
@@ -648,6 +661,7 @@ screen.connect_signal("request::desktop_decoration", function(s)
             id     = "background_role",
             widget = wibox.container.background,
             create_callback = function(self, c)
+                require("ui").hover_attach(self:get_children_by_id("hover_role")[1])
                 self:get_children_by_id("title_role")[1]:pause()
                 self:get_children_by_id("underline")[1].color = c.active and require("ui").C.border or "#00000000"
                 tab_marks(self, c)
@@ -687,12 +701,9 @@ screen.connect_signal("request::desktop_decoration", function(s)
                 layout = wibox.layout.fixed.horizontal,
                 spacing = dpi(10),
                 ui.hover(claude.widget(), { inset = 3, pad = 3, key = "claude" }),
-                {
-                    {
-                        base_size = dpi(16),
-                        widget    = wibox.widget.systray,
-                    },
-                    top = dpi(5), bottom = dpi(5), left = dpi(8), right = dpi(4),
+                {   -- each tray icon gets a hover highlight (traystyle.hoverable)
+                    require("traystyle").hoverable(wibox.widget { base_size = dpi(16), widget = wibox.widget.systray }),
+                    top = dpi(3), bottom = dpi(3), left = dpi(5), right = dpi(1),
                     widget = wibox.container.margin,
                 },
                 {   -- spacing 2 + pad 3 each side keeps the old 8px rhythm

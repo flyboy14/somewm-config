@@ -54,8 +54,8 @@ local cfg = {
     terminal = "tilix",
     cwd      = HOME .. "/claude",     -- interactive sessions start here
     ask_cwd  = HOME,                  -- quick-ask runs here
-    model    = nil,                   -- nil = Claude Code default
-    models   = { "default", "fable", "opus", "sonnet", "haiku" },   -- quick-ask model cycle
+    model    = "haiku",               -- quick-ask default (nil = Claude Code default)
+    models   = { "default", "fable", "opus", "sonnet" },   -- quick-ask model pills ("default" = cfg.model)
     tools    = "",                    -- quick-ask: no tools (fast, no prompts)
     ro_tools = "Read,Grep,Glob,WebSearch,WebFetch",            -- "Tools: on"
     width    = dpi(600),
@@ -1019,8 +1019,14 @@ start_prompt = function()
             end
         end,
         keypressed_callback = function(mod, key)
-            local ctrl = false
-            for _, m in ipairs(mod) do if m == "Control" then ctrl = true end end
+            local ctrl, alt, shift = false, false, false
+            for _, m in ipairs(mod) do
+                if m == "Control" then ctrl = true elseif m == "Mod1" then alt = true
+                elseif m == "Shift" then shift = true end
+            end
+            if alt and require("kbfix").latin(key):lower() == "m" then
+                set_model(chat.model_i + (shift and -1 or 1)); return true
+            end
             if key == "Escape" then
                 if chat.running then stop_answer(); return true end   -- first Esc stops
                 gears.timer.delayed_call(function() if popup then popup.visible = false end end)
@@ -1035,9 +1041,54 @@ start_prompt = function()
     }
 end
 
-local function model_label()
-    local m = cfg.models[chat.model_i]
-    return "Model: " .. ((m == "default" and cfg.model) or m or "default")
+-- What "default" resolves to: cfg.model, else Claude Code's settings.json model.
+local function default_model()
+    if cfg.model then return cfg.model end
+    local f = io.open(os.getenv("HOME") .. "/.claude/settings.json", "r")
+    if not f then return nil end
+    local m = f:read("*a"):match('"model"%s*:%s*"([^"]+)"')
+    f:close()
+    return m
+end
+
+-- Model switch: one pill per cfg.models entry, active one highlighted.
+-- Click picks; Alt+M / Alt+Shift+M in the prompt cycles.
+local model_pills = {}
+local function paint_model_pills()
+    for i, w in ipairs(model_pills) do
+        local on = i == chat.model_i
+        -- active = thin accent frame on the normal pill (full accent fill was too bright)
+        w.bg = C.bg1
+        w.border_width = on and dpi(1) or 0
+        w.border_color = C.accent
+        local m = cfg.models[i]
+        local label = m == "default" and ("Default" .. (default_model() and (" (" .. default_model() .. ")") or "")) or (m:gsub("^%l", string.upper))
+        w.label:set_markup(string.format('<span foreground="%s">%s</span>',
+            on and C.fg or C.idle, gears.string.xml_escape(label)))
+    end
+end
+local function set_model(i)
+    chat.model_i = (i - 1) % #cfg.models + 1
+    paint_model_pills()
+end
+local function model_switch()
+    model_pills = {}
+    local row = wibox.widget { spacing = dpi(4), layout = wibox.layout.fixed.horizontal }
+    row:add(wibox.widget { markup = string.format('<span foreground="%s">Model</span>', C.idle),
+        valign = "center", widget = wibox.widget.textbox })
+    row:add(wibox.widget { forced_width = dpi(4), widget = wibox.container.background })
+    for i in ipairs(cfg.models) do
+        local w = button("", function() set_model(i) end)
+        model_pills[i] = w
+        row:add(w)
+    end
+    paint_model_pills()
+    row:buttons {   -- scroll over the row also switches
+        awful.button({}, 4, function() set_model(chat.model_i - 1) end),
+        awful.button({}, 5, function() set_model(chat.model_i + 1) end),
+    }
+    awful.tooltip { objects = { row }, text = "Model for the next question (the conversation carries over)\nAlt+M / Alt+Shift+M" }
+    return row
 end
 
 local function build_content()
@@ -1094,16 +1145,12 @@ local function build_content()
         layout = wibox.layout.align.horizontal,
     }
 
-    local clip_btn, model_btn, tools_btn
+    local clip_btn, tools_btn
     clip_btn = button(chat.use_clip and "Clipboard: on" or "Clipboard: off", function()
         chat.use_clip = not chat.use_clip
         clip_btn.label:set_markup(chat.use_clip and "Clipboard: on" or "Clipboard: off")
         update_transcript()
     end, "Attach the clipboard text as context to the next question")
-    model_btn = button(model_label(), function()
-        chat.model_i = chat.model_i % #cfg.models + 1
-        model_btn.label:set_markup(model_label())
-    end, "Model for the next question (the conversation carries over)")
     tools_btn = button(chat.use_tools and "Tools: read-only" or "Tools: off", function()
         chat.use_tools = not chat.use_tools
         tools_btn.label:set_markup(chat.use_tools and "Tools: read-only" or "Tools: off")
@@ -1112,7 +1159,7 @@ local function build_content()
     local footer = wibox.widget {
         status_box,
         nil,
-        { clip_btn, model_btn, tools_btn, spacing = dpi(6), layout = wibox.layout.fixed.horizontal },
+        { clip_btn, tools_btn, spacing = dpi(6), layout = wibox.layout.fixed.horizontal },
         layout = wibox.layout.align.horizontal,
     }
 
@@ -1127,6 +1174,7 @@ local function build_content()
                 shape  = function(cr, wd, h) gears.shape.rounded_rect(cr, wd, h, dpi(6)) end,
                 widget = wibox.container.background,
             },
+            model_switch(),
             footer,
             spacing = dpi(10),
             layout  = wibox.layout.fixed.vertical,
@@ -1281,10 +1329,6 @@ local function panel_content()
                 widget = wibox.widget.textbox,
             },
             {
-                markup = string.format('<span foreground="%s" size="small">click: jump · right click: copy resume command</span>', C.idle),
-                widget = wibox.widget.textbox,
-            },
-            {
                 button("Quick ask", act(function() M.toggle() end), "Mod4+a"),
                 button("New session", act(function() spawn_terminal("claude") end)),
                 button("Continue last", act(function() spawn_terminal("claude --continue") end)),
@@ -1397,9 +1441,6 @@ function M.widget()
             if #lines == 0 then lines[1] = "No Claude Code sessions" end
             lines[#lines + 1] = ""
             for _, l in ipairs(usage_lines()) do lines[#lines + 1] = l end
-            lines[#lines + 1] = ""
-            lines[#lines + 1] = "Icon: quick ask (Mod4+a)  ·  Badge: jump to waiting"
-            lines[#lines + 1] = "Middle: new session  ·  Right: sessions panel  ·  Scroll: cycle"
             return esc(table.concat(lines, "\n"))   -- set as markup
         end,
     }

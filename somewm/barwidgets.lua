@@ -751,8 +751,7 @@ function M.clock(s, args)
         objects = { w },
         timer_function = function()
             local cur = weather.current()
-            return (cur and string.format("%s, %d°C — %s\n", cur.desc, cur.temp, cur.place) or "")
-                .. "Click: notifications + calendar\nRight click: Do Not Disturb"
+            return cur and string.format("%s, %d°C — %s", cur.desc, cur.temp, cur.place) or os.date("%A, %B %-d")
         end,
     }
     w:buttons {

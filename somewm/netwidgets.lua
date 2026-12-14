@@ -201,9 +201,9 @@ function M.wifi()
     awful.tooltip {
         objects = { w },
         timer_function = function()
-            if not wifi.enabled then return "Wi-Fi off\n\nLeft click: menu" end
-            if not wifi.ssid then return "Wi-Fi: not connected\n\nLeft click: networks" end
-            return string.format("Wi-Fi  %s\nSignal %d%%\nSecure %s\nIP     %s\nDevice %s\n\nLeft click: networks   Right click: rescan",
+            if not wifi.enabled then return "Wi-Fi off" end
+            if not wifi.ssid then return "Wi-Fi: not connected" end
+            return string.format("Wi-Fi  %s\nSignal %d%%\nSecure %s\nIP     %s\nDevice %s",
                 wifi.ssid, wifi.signal, wifi.security ~= "" and wifi.security or "open",
                 wifi.ip or "—", wifi.device or "?")
         end,
@@ -310,15 +310,13 @@ function M.bluetooth()
         objects = { w },
         timer_function = function()
             if not bt.adapter then return "No Bluetooth adapter" end
-            if not bt.powered then return "Bluetooth off\n\nLeft click: turn on   Right click: menu" end
+            if not bt.powered then return "Bluetooth off" end
             local lines = { "Bluetooth on" }
             local conn = bt_connected()
             if #conn == 0 then lines[#lines + 1] = "No devices connected" end
             for _, d in ipairs(conn) do
                 lines[#lines + 1] = "● " .. d.name .. (d.battery and string.format("  (%d%%)", d.battery) or "")
             end
-            lines[#lines + 1] = ""
-            lines[#lines + 1] = "Left click: turn off   Right click: devices"
             return table.concat(lines, "\n")
         end,
     }

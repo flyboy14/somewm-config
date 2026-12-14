@@ -161,9 +161,9 @@ function M.widget()
         timer_function = function()
             local d = primary()
             if not d then return "GSConnect: no paired device" end
-            if not d.connected then return d.name .. ": offline\n\nClick: reconnect / settings" end
+            if not d.connected then return d.name .. ": offline" end
             local b = d.battery
-            return string.format("%s: connected%s\n\nClick: ring, send files, clipboard",
+            return string.format("%s: connected%s",
                 d.name, b and b.level >= 0 and string.format("\nBattery %d%%%s", b.level,
                     b.charging and " (charging)" or "") or "")
         end,

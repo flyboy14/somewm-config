@@ -227,8 +227,6 @@ function M._tooltip(w)
             end
             if state.org then lines[#lines + 1] = "Network    " .. state.org end
             if state.ip_time then lines[#lines + 1] = "Checked    " .. os.date("%H:%M:%S", state.ip_time) end
-            lines[#lines + 1] = ""
-            lines[#lines + 1] = "Click: switch VPN"
             return table.concat(lines, "\n")
         end,
     }

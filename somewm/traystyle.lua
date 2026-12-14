@@ -12,6 +12,7 @@ local cairo = require("lgi").cairo
 local M = {
     spacing    = dpi(9),
     desaturate = 0.45,   -- 0 = original colours, 1 = fully grey
+    hover_pad  = dpi(3), -- horizontal padding inside each icon's hover highlight
 }
 
 -- Paint `src` (lgi surface) into a new ARGB surface, then pull saturation
@@ -41,6 +42,34 @@ local function find_image_spec(node)
             return spec
         end
     end
+end
+
+-- Hover highlight per tray icon (same look as the other bar widgets): each
+-- icon the tray adds is wrapped in ui.hover with 3px side / 2px vertical
+-- padding, so with 16px icons the highlight is 22x20. The tray must sit in a
+-- 20px-tall slot (margin 3 top/bottom on a 26px bar).
+function M.hoverable(tray)
+    local ui, wibox = require("ui"), require("wibox")
+    local wrap = setmetatable({}, { __mode = "k" })   -- icon -> its wrapper
+    local function wrapped(w)
+        if not wrap[w] then
+            wrap[w] = ui.hover(wibox.container.margin(w, M.hover_pad, M.hover_pad, 2, 2))
+        end
+        return wrap[w]
+    end
+    local orig_add, orig_remove = tray.add, tray.remove_widgets
+    tray.add = function(self, ...)
+        local ws = { ... }
+        for i, w in ipairs(ws) do ws[i] = wrapped(w) end
+        return orig_add(self, (table.unpack or unpack)(ws))
+    end
+    tray.remove_widgets = function(self, ...)
+        local ws = { ... }
+        for i, w in ipairs(ws) do ws[i] = wrap[w] or w end
+        return orig_remove(self, (table.unpack or unpack)(ws))
+    end
+    tray:_sync_items()   -- re-add the current icons through the wrapper
+    return tray
 end
 
 function M.setup(opts)

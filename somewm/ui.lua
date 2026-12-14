@@ -166,17 +166,17 @@ local function mix(a, b, t)
     local r2, g2, b2 = rgb(b)
     return string.format("#%02x%02x%02x", r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t)
 end
-function M.hover(w, opts)
+-- Give an existing wibox.container.background the hover/held/active look
+-- (used directly by taglist/tasklist templates from their create_callback).
+function M.hover_attach(bg, opts)
     opts = opts or {}
-    local wibox = require("wibox")
     local dpi = beautiful.xresources.apply_dpi
-    local inset, pad = opts.inset or 0, opts.pad or 0
-    local inner = pad > 0 and wibox.container.margin(w, pad, pad, 0, 0) or w
-    local bg = wibox.container.background(inner)
+    local inset = opts.inset or 0
+    local top, bottom = opts.inset_top or inset, opts.inset_bottom or inset
     -- offset baked into the path: somewm ignores cr:translate() in shapes
     local r = dpi(4)
     bg.shape = function(cr, ww, h)
-        local y0, y1 = inset, h - inset
+        local y0, y1 = top, h - bottom
         cr:new_sub_path()
         cr:arc(ww - r, y0 + r, r, -math.pi / 2, 0)
         cr:arc(ww - r, y1 - r, r, 0, math.pi / 2)
@@ -199,6 +199,14 @@ function M.hover(w, opts)
     bg:connect_signal("button::press", function() held = true; paint() end)
     bg:connect_signal("button::release", function() held = false; paint() end)
     return bg
+end
+
+function M.hover(w, opts)
+    opts = opts or {}
+    local wibox = require("wibox")
+    local pad = opts.pad or 0
+    local inner = pad > 0 and wibox.container.margin(w, pad, pad, 0, 0) or w
+    return M.hover_attach(wibox.container.background(inner), opts)
 end
 
 function M.rounded(r)
