@@ -91,15 +91,21 @@ beautiful.init(gears.filesystem.get_themes_dir() .. theme_name .. "/theme.lua")
 -- is swapped, so wibar/tasklist/notifications/popups all follow.
 do
     local BASE_BG = "#1f1f1f"
+    -- Raised surfaces (pills, hover, selection = ui.C.bg1): a neutral grey a
+    -- notch above the base instead of the theme's warm #3c3836.
+    local RAISED_BG = "#2a2a2a"
     local th = beautiful.get()
-    local old = (th.bg_normal or ""):lower():sub(1, 7)
-    if old:match("^#%x%x%x%x%x%x$") and old ~= BASE_BG then
+    local function swap(from, to)
+        local old = (from or ""):lower():sub(1, 7)
+        if not old:match("^#%x%x%x%x%x%x$") or old == to then return end
         for k, v in pairs(th) do
             if type(v) == "string" and v:lower():sub(1, 7) == old then
-                th[k] = BASE_BG .. v:sub(8)
+                th[k] = to .. v:sub(8)
             end
         end
     end
+    swap(th.bg_normal, BASE_BG)
+    swap(th.bg_focus, RAISED_BG)
 end
 -- Hover tooltips attach below the hovered leaf widget (text/icon inside the
 -- 26px bar), so with no gap they overlap the bar edge. Must be set before any
