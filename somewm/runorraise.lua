@@ -18,17 +18,19 @@ local function matches(c, pats)
     return false
 end
 
+-- pats: substring pattern(s) on class/instance, or a function(c) -> bool.
 function M.run_or_raise(cmd, pats, bring)
     if type(pats) == "string" then pats = { pats } end
+    local match = type(pats) == "function" and pats or function(c) return matches(c, pats) end
     local list = {}
     for _, c in ipairs(client.get()) do
-        if c.valid and matches(c, pats) and not c.skip_taskbar then
+        if c.valid and match(c) and not c.skip_taskbar then
             list[#list + 1] = c
         end
     end
     if #list == 0 then
         local ok, ws = pcall(require, "workspaces")
-        if ok and ws.note_launch then ws.note_launch(pats) end
+        if ok and ws.note_launch then ws.note_launch(type(pats) == "table" and pats or nil) end
         awful.spawn(cmd)
         return
     end

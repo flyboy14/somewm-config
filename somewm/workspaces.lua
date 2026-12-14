@@ -80,6 +80,12 @@ local function keys_of(c)
     local ks = {}
     if c.class and c.class ~= "" then ks[#ks + 1] = c.class:lower() end
     if c.instance and c.instance ~= "" then ks[#ks + 1] = c.instance:lower() end
+    -- Java apps' first windows (DBeaver's splash) are just class "java":
+    -- route them by the first word of the title ("Dbeaver" -> "dbeaver").
+    if c.class == "java" and c.name then
+        local w = c.name:lower():match("^%S+")
+        if w then ks[#ks + 1] = w end
+    end
     return ks
 end
 
@@ -195,10 +201,21 @@ local function matches(c, pats)
     return false
 end
 
+-- A launch is claimed by its first window (often a splash: DBeaver, Lens);
+-- the same process's windows in the next launch_family seconds (the real
+-- main window) count as launched too.
+M.launch_family = 60
+local claimed   -- { pid = n, t = os.time() }
+
 local function claim(c)
+    if claimed and c.pid and c.pid == claimed.pid
+        and os.time() - claimed.t <= M.launch_family then
+        return true
+    end
     if not pending or os.time() - pending.t > M.launch_grace then return false end
     if pending.pats and not matches(c, pending.pats) then return false end
     pending = nil
+    claimed = c.pid and { pid = c.pid, t = os.time() } or nil
     return true
 end
 

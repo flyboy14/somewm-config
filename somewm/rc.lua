@@ -121,6 +121,8 @@ beautiful.tasklist_fg_urgent = "#fb4934"
 beautiful.bg_systray = "#00000000"   -- tray follows the bar's (dynamic) background, barfade.lua
 -- tray icon spacing 7 + 3px hover padding each side = the old 13px gaps; desaturation
 require("traystyle").setup { spacing = beautiful.xresources.apply_dpi(7) }
+-- hot reloads left the old tray items in the C-side list: duplicate icons (traydedupe.lua)
+require("traydedupe").setup()
 -- Maximized (and fullscreen) windows are borderless: somewm's default. The
 -- border isn't recomputed when maximized changes, so ask for it explicitly.
 client.connect_signal("property::maximized", function(c)
@@ -1352,6 +1354,19 @@ ruled.client.connect_signal("request::rules", function()
         properties = { floating = true }
     }
 
+    -- Startup splashes: float centred, never tile (DBeaver's is class "java",
+    -- title "Dbeaver"; Lens's "Loading" is a dialog and floats already).
+    ruled.client.append_rule {
+        id         = "splash",
+        rule_any   = { type = { "splash" } },
+        properties = { floating = true, skip_taskbar = true, placement = awful.placement.centered },
+    }
+    ruled.client.append_rule {
+        id         = "splash-dbeaver",
+        rule       = { class = "^java$", name = "^[Dd][Bb]eaver$" },
+        properties = { floating = true, skip_taskbar = true, placement = awful.placement.centered },
+    }
+
     -- Volume mixer (opened from the bar volume number): above everything.
     ruled.client.append_rule {
         id         = "mixer",
@@ -1563,6 +1578,7 @@ beautiful.notification_width        = dpi(380)
 -- full text stays in the bell history.
 local softbreak = require("textutil").softbreak
 local truncate  = require("textutil").truncate
+local as_markup = require("textutil").as_markup   -- "<http://...>" isn't a tag: escape, then softbreak sees it
 -- Body and title both go through softbreak + truncate: an unbreakable token
 -- in the TITLE widened the whole content past the box just like the body.
 local function notif_text(field, max_lines, max_chars)
@@ -1574,7 +1590,7 @@ local function notif_text(field, max_lines, max_chars)
         local cur
         local function refresh()
             local n = cur and cur[1]
-            local m = truncate(n and n[field] or "", max_lines, max_chars)
+            local m = truncate(as_markup(n and n[field] or ""), max_lines, max_chars)
             m = softbreak(m)
             if not tb:set_markup_silently(m) then tb:set_text(m) end
         end

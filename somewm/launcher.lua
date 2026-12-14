@@ -110,6 +110,29 @@ local function score(it, q)
     return nil
 end
 
+-- Window keys of a desktop app, matched EXACTLY (lowercased) against a
+-- window's class/instance: desktop id, its last dotted part
+-- (com.gexperts.Tilix -> tilix), StartupWMClass, executable name. Wrapper
+-- executables say nothing about the window and are skipped.
+local WRAPPERS = { env = true, sh = true, bash = true, flatpak = true, snap = true,
+    python = true, python3 = true, java = true, electron = true, ["gtk-launch"] = true }
+local GENERIC = { desktop = true, app = true, client = true, gui = true, main = true }
+local function window_keys(a, id)
+    local keys = {}
+    local base = (id or ""):gsub("%.desktop$", ""):lower()
+    if base ~= "" then
+        keys[base] = true
+        local last = base:match("([^.]+)$")
+        if not GENERIC[last] then keys[last] = true end   -- org.telegram.desktop -> not "desktop"
+    end
+    local ok, wm = pcall(function() return a:get_startup_wm_class() end)
+    if ok and wm and wm ~= "" then keys[wm:lower()] = true end
+    local exe = a.get_executable and a:get_executable()
+    exe = exe and exe:match("([^/]+)$")
+    if exe and not WRAPPERS[exe:lower()] then keys[exe:lower()] = true end
+    return keys
+end
+
 local function launch(it)
     local a = it.app
     local cmd = (a.get_commandline and a:get_commandline()) or a:get_executable()
@@ -118,13 +141,19 @@ local function launch(it)
     -- get_boolean raises when the key is absent (most apps)
     local ok, term = pcall(function() return a:get_boolean("Terminal") end)
     term = ok and term
-    pcall(function() require("workspaces").note_launch() end)
     if term then
+        -- terminal apps: the window is the terminal's, nothing to raise
+        pcall(function() require("workspaces").note_launch() end)
         local argv = gears.table.clone(cfg.terminal)
         argv[#argv + 1] = cmd
         awful.spawn(argv)
     else
-        awful.spawn(cmd)
+        -- run-or-raise: an open window of this app is focused (cycling through
+        -- several, switching workspace); otherwise it's started
+        local keys = window_keys(a, it.id)
+        require("runorraise").run_or_raise(cmd, function(c)
+            return keys[(c.class or ""):lower()] or keys[(c.instance or ""):lower()] or false
+        end)
     end
     hist[it.id] = (hist[it.id] or 0) + 1
     save_hist()

@@ -55,4 +55,22 @@ function M.truncate(s, max_lines, max_chars)
     return t .. " …"
 end
 
+-- True when s parses as Pango markup. Plain text with stray "<", ">" or "&"
+-- (Prometheus/Slack "<http://...>" links) is not markup: escape it before
+-- softbreak, which would otherwise skip the "<...>" span as a tag.
+function M.is_markup(s)
+    if type(s) ~= "string" then return false end
+    local ok, res = pcall(function()
+        return require("lgi").Pango.parse_markup(s, -1, 0)
+    end)
+    return ok and res and true or false
+end
+
+-- Text ready for set_markup: valid markup kept, anything else escaped.
+function M.as_markup(s)
+    if type(s) ~= "string" or s == "" or M.is_markup(s) then return s end
+    return (s:gsub("[&<>'\"]", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;",
+        ["'"] = "&apos;", ['"'] = "&quot;" }))
+end
+
 return M

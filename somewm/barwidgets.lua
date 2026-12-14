@@ -237,8 +237,11 @@ local popup
 -- live accent change (ui.set_accent): recolour the popup border
 require("ui").on_accent(function(col) if popup then popup.border_color = col end end)
 
+-- Only real markup loses its tags; plain text with "<http://...>" keeps it.
 local function strip_markup(s)
-    s = tostring(s or ""):gsub("<[^>]+>", "")
+    s = tostring(s or "")
+    if not require("textutil").is_markup(s) then return s end
+    s = s:gsub("<[^>]+>", "")
     return s
 end
 
