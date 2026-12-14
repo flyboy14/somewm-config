@@ -20,13 +20,52 @@ local list, idx, tiles = {}, 1, {}
 local cancelled, active = false, false
 local grabber
 
+-- One line, ellipsized: a textbox only ellipsizes when its height is capped,
+-- otherwise a long title wraps and the overlay grows. Width follows the icon row.
 local title = wibox.widget { widget = wibox.widget.textbox, halign = "center",
-    forced_width = dpi(480), ellipsize = "end" }
+    ellipsize = "end" }
+local function line_height()
+    local probe = wibox.widget.textbox("Xg")
+    local _, h = probe:get_preferred_size(awful.screen.focused())
+    return h
+end
+-- A title that doesn't fit runs as a back-and-forth ticker instead.
+-- The stock waiting_* step functions pause for 1/5 of a cycle, which grows
+-- with the title length (several seconds for long ones). This one pauses a
+-- fixed PAUSE at each end and eases over the distance at `speed` px/s.
+local PAUSE = 0.6
+local function quick_back_and_forth(elapsed, size, visible, speed)
+    local d = math.max(size - visible, 0)
+    if d == 0 then return 0 end
+    local move = d / speed
+    local t = elapsed % (2 * (PAUSE + move))
+    local function ease(x) return x < 0.5 and 2 * x * x or 1 - 2 * (1 - x) * (1 - x) end
+    if t < PAUSE then return 0 end
+    t = t - PAUSE
+    if t < move then return d * ease(t / move) end
+    t = t - move
+    if t < PAUSE then return d end
+    return d * (1 - ease((t - PAUSE) / move))
+end
+local run_text = wibox.widget { widget = wibox.widget.textbox, ellipsize = "none" }
+local runner = wibox.widget {
+    run_text,
+    layout        = wibox.container.scroll.horizontal,
+    step_function = quick_back_and_forth,
+    speed         = 60,
+    extra_space   = dpi(20),
+}
+local title_box = wibox.widget { title, strategy = "exact", widget = wibox.container.constraint }
 local row = wibox.widget { layout = wibox.layout.fixed.horizontal, spacing = dpi(8) }
+-- Icons centred across the overlay's width (the title can be wider than the row).
+local row_box = wibox.widget {
+    { row, halign = "center", widget = wibox.container.place },
+    strategy = "exact", widget = wibox.container.constraint,
+}
 
 local popup = awful.popup {
     widget = {
-        { row, { title, top = dpi(10), widget = wibox.container.margin },
+        { row_box, { title_box, top = dpi(10), widget = wibox.container.margin },
           layout = wibox.layout.fixed.vertical },
         margins = dpi(16),
         widget  = wibox.container.margin,
@@ -59,8 +98,18 @@ local function render_selection()
         t.border_color = sel and C.accent or "#00000000"
     end
     local c = list[idx]
-    title.markup = c and string.format('<span foreground="%s">%s</span>', C.fg,
+    local markup = c and string.format('<span foreground="%s">%s</span>', C.fg,
         gears.string.xml_escape(c.name or c.class or "")) or ""
+    title.markup, run_text.markup = markup, markup
+    local natural = select(1, run_text:get_preferred_size(awful.screen.focused()))
+    if natural > (title_box.width or 0) then
+        title_box.widget = runner
+        runner:reset_scrolling()
+        runner:continue()
+    else
+        runner:pause()
+        title_box.widget = title
+    end
 end
 
 local function pick(i)
@@ -136,6 +185,12 @@ function M.setup(args)
             idx = 1
             for i, c in ipairs(list) do if c == client.focus then idx = i break end end
             build_tiles()
+            title_box.height = line_height()
+            title_box.width = math.max(dpi(240), #list * TILE + math.max(#list - 1, 0) * dpi(8))
+            -- somewm's popup sizes to the text's natural width regardless of
+            -- the constraint, so cap the popup itself (content + margins + border)
+            popup.maximum_width = title_box.width + 2 * dpi(16) + 2 * dpi(1)
+            row_box.width = title_box.width
             render_selection()
             popup.screen = awful.screen.focused()
             popup.visible = #list > 0
@@ -145,6 +200,7 @@ function M.setup(args)
             active = false
             watchdog:stop()
             popup.visible = false
+            runner:pause()
             local c = list[idx]
             list, tiles = {}, {}
             row:reset()

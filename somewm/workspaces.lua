@@ -88,8 +88,14 @@ local function eligible(c)
     return c.type == "normal" and not c.transient_for
 end
 
+-- A parentless dialog (DBeaver's startup prompt, ...) has no window to
+-- follow, so it goes where its app's windows go (never learned from).
+local function routable(c)
+    return eligible(c) or (c.type == "dialog" and not c.transient_for)
+end
+
 function M.lookup(c)
-    if not eligible(c) then return nil end
+    if not routable(c) then return nil end
     for _, k in ipairs(keys_of(c)) do
         if M.pinned[k] then return M.pinned[k] end
     end

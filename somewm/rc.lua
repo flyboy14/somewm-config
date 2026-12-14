@@ -1104,6 +1104,9 @@ end
 -- Win+Tab / Win+Shift+Tab: icon overlay over the taskbar's windows (same
 -- set and order, minimized included), switch on Win release (appswitch.lua).
 require("appswitch").setup { modkey = modkey }
+-- Windows that send no icon (Tilix on Wayland) get one from their .desktop
+-- file + icon theme, for the taskbar and the switcher (iconfix.lua).
+require("iconfix").setup { theme = "zafiro-dark" }
 
 -- layout (tiling)
 awful.keyboard.append_global_keybindings({
