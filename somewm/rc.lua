@@ -284,7 +284,11 @@ end
 
 -- Locking: lock before suspend/hibernate (lid close; swayidle holds a logind
 -- delay lock until the lock is up), lock after 10 min idle, screen off at 11.
--- Video/meeting apps that inhibit idle (mpv, browsers) pause the timers.
+-- Video/meeting apps that inhibit idle pause the timers: Wayland idle-inhibit
+-- (mpv, browsers) natively, D-Bus org.freedesktop.ScreenSaver (VLC 3, ...)
+-- via screensaver.lua.
+local screensaver = require("screensaver")
+screensaver.setup()
 spawn_unless_running("swayidle", "swayidle -w before-sleep 'somewm-client lock'")
 awesome.set_idle_timeout("auto-lock", 600, function() awesome.lock() end)
 awesome.set_idle_timeout("screen-off", 660, function() awesome.dpms_off() end)
@@ -293,9 +297,9 @@ require("cursorhide").setup()   -- hide the mouse cursor after 4s without motion
 awful.keyboard.append_global_keybindings({ awful.key {
     modifiers = { modkey, "Shift" }, key = "i",
     on_press = function()
-        awesome.idle_inhibit = not awesome.idle_inhibit
+        local on = screensaver.toggle_manual()
         naughty.notification { title = "Auto-lock",
-            text = awesome.idle_inhibit and "Paused (Mod4+Shift+i to resume)" or "Resumed", timeout = 2 }
+            text = on and "Paused (Mod4+Shift+i to resume)" or "Resumed", timeout = 2 }
     end,
     description = "pause/resume auto-lock", group = "somewm",
 } })
