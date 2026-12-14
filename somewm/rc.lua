@@ -271,6 +271,7 @@ local function spawn_unless_running(name, cmd)
 end
 spawn_unless_running("1password", "/opt/1Password/1password --silent")
 spawn_unless_running("slack", "/usr/bin/slack --gtk-version=3 -s")
+spawn_unless_running("Telegram", "/usr/bin/Telegram")
 -- polkit agent: admin password prompts (pkexec, disks, 1Password system unlock)
 local polkit_agent = "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
 if gears.filesystem.file_executable(polkit_agent) then
