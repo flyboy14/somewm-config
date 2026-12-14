@@ -723,6 +723,7 @@ screen.connect_signal("request::desktop_decoration", function(s)
                     ui.hover(mykbdlayout, { inset = 3 }),
                     ui.hover(netw.wifi(),      { inset = 3, pad = 3, key = "wifi" }),
                     ui.hover(netw.bluetooth(), { inset = 3, pad = 3, key = "bluetooth" }),
+                    require("displays").widget(function(w) return ui.hover(w, { inset = 3, pad = 3, key = "displays" }) end),
                     ui.hover(gsc.widget(),     { inset = 3, pad = 3, key = "gsconnect" }),
                     ui.hover(volume.widget(),  { inset = 3, pad = 3, key = "volume" }),
                     ui.hover(battery.widget(), { inset = 3, pad = 3 }),
@@ -864,6 +865,14 @@ awful.keyboard.append_global_keybindings({
         local s = awful.screenshot { interactive = true }
         s:refresh()
     end, { description = "native screenshot (region/window)", group = "screenshot" }),
+})
+
+-- displays (displays.lua): GNOME Super+P style switcher (Super+P = 1password here)
+awful.keyboard.append_global_keybindings({
+    awful.key({}, "XF86Display", function() require("displays").cycle() end,
+        { description = "switch display mode (join/mirror/external/built-in)", group = "screen" }),
+    awful.key({ modkey, "Shift" }, "p", function() require("displays").cycle() end,
+        { description = "switch display mode (join/mirror/external/built-in)", group = "screen" }),
 })
 
 -- workspaces (GNOME bindings)
