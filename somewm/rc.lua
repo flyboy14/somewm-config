@@ -1151,6 +1151,9 @@ awful.keyboard.append_global_keybindings({
         { description = "volume down", group = "media" }),
     awful.key({}, "XF86AudioMute", function() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end,
         { description = "mute", group = "media" }),
+    -- this ThinkPad's Fn+F1 arrives as XF86WakeUp (+ plain F1)
+    awful.key({}, "XF86WakeUp", function() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end,
+        { description = "mute (Fn+F1)", group = "media" }),
     -- the micmute LED follows PipeWire's mute (kernel audio-micmute trigger)
     awful.key({}, "XF86AudioMicMute", function() osd.mic("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle") end,
         { description = "mic mute", group = "media" }),

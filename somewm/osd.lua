@@ -30,7 +30,7 @@ local function icon(name, color)
 end
 local ICONS = {
     volume      = icon("osd-volume", C.fg),
-    volume_mute = icon("osd-volume-mute", C.dim),
+    volume_mute = require("ui").layered_icon(icon_dir, { { "volume-mute-speaker", C.dim }, { "volume-mute-x", C.red } }),
     brightness  = icon("osd-brightness", C.fg),
     mic         = icon("osd-mic", C.fg),
     mic_off     = icon("osd-mic-off", C.red),

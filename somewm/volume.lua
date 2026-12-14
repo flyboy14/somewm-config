@@ -7,6 +7,7 @@
 -- OSD shows exactly like the media keys.
 --   click icon     mute toggle
 --   click number   mixer (pwvucontrol) raised on top, pulled to this workspace
+--   click mic      (shown only while the mic is muted) unmute mic
 --   right click    menu: output / input devices, mic mute, mixer
 --   scroll         ±step% (OSD)
 local awful     = require("awful")
@@ -34,7 +35,8 @@ local I = {
     high = icon("osd-volume", C.fg),
     low  = icon("volume-low", C.fg),
     zero = icon("volume-zero", C.fg),
-    mute = icon("osd-volume-mute", C.dim),
+    mic_off = icon("osd-mic-off", C.red),
+    mute = require("ui").layered_icon(icon_dir, { { "volume-mute-speaker", C.dim }, { "volume-mute-x", C.red } }),
 }
 
 local st = { widgets = setmetatable({}, { __mode = "k" }), pct = nil, muted = false, sink = nil, sink_desc = nil,
@@ -62,6 +64,7 @@ local function render()
         w.txt.markup = cfg.show_percent and txt ~= ""
             and string.format('<span foreground="%s">%s</span>', st.muted and C.dim or C.fg, txt) or ""
         w.txt.visible = cfg.show_percent and txt ~= ""
+        w.mic.visible = st.mic_muted and st.source_desc ~= nil
     end
 end
 
@@ -100,6 +103,7 @@ end
 function M.up()   change(cfg.step .. "%+") end
 function M.down() change(cfg.step .. "%-") end
 function M.toggle_mute() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end
+function M.toggle_mic() osd.mic("pactl set-source-mute @DEFAULT_SOURCE@ toggle") end
 -- run-or-raise: an open mixer is pulled to the current workspace and raised;
 -- note_launch (inside run_or_raise) lets a fresh one take focus past the guard
 function M.mixer()
@@ -116,9 +120,7 @@ local function show_menu()
     if menu then menu:hide(); menu = nil; return end
     local items = {
         { (st.muted and "Unmute" or "Mute") .. " output", M.toggle_mute },
-        { (st.mic_muted and "Unmute" or "Mute") .. " microphone", function()
-            osd.mic("pactl set-source-mute @DEFAULT_SOURCE@ toggle")
-        end },
+        { (st.mic_muted and "Unmute" or "Mute") .. " microphone", M.toggle_mic },
     }
     local outs, ins = {}, {}
     for _, s in ipairs(st.sinks) do
@@ -147,21 +149,27 @@ function M.widget()
     local img = wibox.widget { widget = wibox.widget.imagebox, resize = true,
         forced_width = dpi(16), forced_height = dpi(16) }
     local txt = wibox.widget { widget = wibox.widget.textbox, valign = "center" }
+    local mic_img = wibox.widget { widget = wibox.widget.imagebox, resize = true, image = I.mic_off,
+        forced_width = dpi(16), forced_height = dpi(16) }
+    local mic = wibox.widget { mic_img, left = dpi(4), top = dpi(5), bottom = dpi(5), visible = false,
+        widget = wibox.container.margin }
     local w = wibox.widget {
         {
             { img, top = dpi(5), bottom = dpi(5), widget = wibox.container.margin },
             txt,
+            mic,
             spacing = dpi(3),
             layout  = wibox.layout.fixed.horizontal,
         },
         left = dpi(3), right = dpi(3),
         widget = wibox.container.margin,
     }
-    w.img, w.txt = img, txt
+    w.img, w.txt, w.mic = img, txt, mic
     st.widgets[w] = true
     -- left click differs per part, so it lives on the children
     img:buttons { awful.button({}, 1, M.toggle_mute) }
     txt:buttons { awful.button({}, 1, M.mixer) }
+    mic:buttons { awful.button({}, 1, M.toggle_mic) }
     w:buttons {
         awful.button({}, 3, show_menu),
         awful.button({}, 4, M.up),
@@ -171,7 +179,7 @@ function M.widget()
         objects = { w },
         timer_function = function()
             if st.pct == nil then return "No audio output" end
-            return string.format("Output  %s\nVolume  %d%%%s\nMic     %s%s\n\nIcon: mute   Number: mixer\nRight: devices   Scroll: volume",
+            return string.format("Output  %s\nVolume  %d%%%s\nMic     %s%s\n\nIcon: mute   Number: mixer   Mic: unmute\nRight: devices   Scroll: volume",
                 short(st.sink_desc), st.pct, st.muted and "  (muted)" or "",
                 short(st.source_desc), st.mic_muted and "  (muted)" or "")
         end,

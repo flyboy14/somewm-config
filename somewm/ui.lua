@@ -100,6 +100,24 @@ function M.read_file(path)
     return s
 end
 
+-- Stack several recoloured SVGs (same size) into one surface, e.g. a dim
+-- speaker with a red "x":  ui.layered_icon(dir, {{"a", fg}, {"b", red}})
+function M.layered_icon(dir, layers)
+    local cairo = require("lgi").cairo
+    local out, cr
+    for _, l in ipairs(layers) do
+        local s = gears.color.recolor_image(gears.surface.load_uncached(dir .. l[1] .. ".svg"), l[2])
+        if not out then
+            local w, h = gears.surface.get_size(s)
+            out = cairo.ImageSurface(cairo.Format.ARGB32, w, h)
+            cr = cairo.Context(out)
+        end
+        cr:set_source_surface(s, 0, 0)
+        cr:paint()
+    end
+    return out
+end
+
 function M.rounded(r)
     return function(cr, w, h) gears.shape.rounded_rect(cr, w, h, r) end
 end
