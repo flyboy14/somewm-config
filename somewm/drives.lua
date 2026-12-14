@@ -5,6 +5,10 @@
 --                   powers the drive off once nothing on it is mounted)
 --       unmounted → row click mounts it
 --       locked LUKS → row click asks for the passphrase and unlocks it
+--   * network drives: rclone mounts run by systemd --user services named
+--     rclone* (discovered from their ExecStart, nothing hard-coded). The icon
+--     also shows while one is mounted; ⏏ stops its service, a click on a
+--     stopped one starts it. Polled (no D-Bus events for FUSE mounts).
 --                   (automount then mounts the unlocked filesystem)
 --   * automount (cfg.automount): a filesystem that newly APPEARS unmounted is
 --     mounted + "Open" notification. One you unmount/eject stays unmounted
@@ -26,14 +30,15 @@ local dpi       = beautiful.xresources.apply_dpi
 
 local M = {}
 local P = ui.C
-local cfg = { file_manager = { "worker" }, poll = 60, automount = true }
+local cfg = { file_manager = { "worker" }, poll = 60, automount = true,
+              net_poll = 15, net_names = {} }   -- net_names: { [unit] = "Label" }
 
 local icon_dir = gears.filesystem.get_configuration_dir() .. "icons/"
 local function icon(name, color)
     return gears.color.recolor_image(gears.surface.load_uncached(icon_dir .. name .. ".svg"), color)
 end
 
-local state = { fs = {} }            -- list of filesystems on removable drives
+local state = { fs = {}, net = {} }  -- removable filesystems; network (rclone) mounts
 local outers = setmetatable({}, { __mode = "k" })
 local popup, render_popup
 
@@ -96,17 +101,66 @@ end
 
 local automount   -- forward (needs the actions below)
 
+-- icon visible: a removable drive is plugged in, or a network drive is mounted
+local function shown()
+    if #state.fs > 0 then return true end
+    for _, n in ipairs(state.net) do if n.mounted then return true end end
+    return false
+end
+
+local function update()
+    local vis = shown()
+    for w in pairs(outers) do w.visible = vis end
+    if popup and popup.visible then
+        if #state.fs == 0 and #state.net == 0 then popup.visible = false else render_popup() end
+    end
+end
+
 local function apply(fs)
     if automount then automount(fs) end
     state.fs = fs
-    for w in pairs(outers) do w.visible = #fs > 0 end
-    if popup and popup.visible then
-        if #fs == 0 then popup.visible = false else render_popup() end
-    end
+    update()
 end
 
 function M.refresh()
     awful.spawn.easy_async(LSBLK, function(out) apply(parse(out or "")) end)
+end
+
+-- Network drives: U<TAB>unit<TAB>ExecStart per rclone* user service, then
+-- M<TAB>target per mounted fuse.rclone filesystem.
+local NET_CMD = [[
+systemctl --user list-unit-files --type=service --no-legend 'rclone*' 2>/dev/null | while read -r u _; do
+  case "$u" in *@.service) continue ;; esac
+  printf 'U	%s	%s
+' "$u" "$(systemctl --user show -p ExecStart --value "$u" | head -1)"
+done
+findmnt -rn -t fuse.rclone -o TARGET | sed 's/^/M	/'
+]]
+
+local function parse_net(out)
+    local units, mounted = {}, {}
+    for line in out:gmatch("[^\n]+") do
+        local kind, a, b = line:match("^(%u)\t([^\t]*)\t?(.*)$")
+        if kind == "U" then
+            local path = b:match("argv%[%]=%S*rclone%s+mount%s+%S+%s+(%S+)")
+            if path then units[#units + 1] = { unit = a, path = path } end
+        elseif kind == "M" then
+            mounted[(a:gsub("\\x20", " "))] = true
+        end
+    end
+    for _, n in ipairs(units) do
+        n.mounted = mounted[n.path] == true
+        n.name = cfg.net_names[n.unit] or n.path:match("[^/]+$") or n.unit
+    end
+    table.sort(units, function(x, y) return x.name < y.name end)
+    return units
+end
+
+function M.refresh_net()
+    awful.spawn.easy_async({ "sh", "-c", NET_CMD }, function(out)
+        state.net = parse_net(out or "")
+        update()
+    end)
 end
 
 -- ------------------------------------------------------------------ actions
@@ -337,6 +391,29 @@ automount = function(fs)
     save_seen(fs)   -- present now = seen; removed devices drop out (re-plug = new)
 end
 
+-- ------------------------------------------------------------------ network actions
+local function net_start(n)
+    run({ "systemctl", "--user", "start", n.unit }, function(ok, msg)
+        if not ok then notify("Couldn't mount " .. n.name, msg, "critical") end
+        gears.timer.start_new(1, function() M.refresh_net(); return false end)   -- FUSE needs a moment
+    end)
+end
+
+local function net_stop(n)
+    run({ "systemctl", "--user", "stop", n.unit }, function(ok, msg)
+        if ok then notify(n.name .. " unmounted", "Stopped " .. n.unit .. ". Click it in the list to mount again.")
+        else notify("Couldn't unmount " .. n.name, msg, "critical") end
+        M.refresh_net()
+    end)
+end
+
+local function net_open(n)
+    if not n.mounted then return net_start(n) end
+    local argv = gears.table.clone(cfg.file_manager)
+    argv[#argv + 1] = n.path
+    awful.spawn(argv)
+end
+
 -- ------------------------------------------------------------------ dropdown
 local ROW_W = dpi(300)
 
@@ -398,11 +475,75 @@ local function row(f)
     return box
 end
 
+local function net_row(n)
+    local sub = n.mounted and n.path or "not mounted, click to mount"
+    local left = wibox.widget {
+        {
+            { image = icon("cloud", n.mounted and P.fg or P.dim), resize = true,
+              forced_width = dpi(18), forced_height = dpi(18), widget = wibox.widget.imagebox },
+            valign = "center", widget = wibox.container.place,
+        },
+        {
+            { markup = string.format('<span foreground="%s">%s</span>', n.mounted and P.fg or P.dim,
+                  gears.string.xml_escape(n.name)), ellipsize = "end", widget = wibox.widget.textbox },
+            { markup = string.format('<span foreground="%s" size="small">%s</span>', P.dim,
+                  gears.string.xml_escape(sub)), ellipsize = "middle", widget = wibox.widget.textbox },
+            layout = wibox.layout.fixed.vertical,
+        },
+        spacing = dpi(10),
+        layout  = wibox.layout.fixed.horizontal,
+    }
+    local btn
+    if n.mounted then
+        btn = wibox.widget {
+            {
+                { image = icon("eject", P.fg), resize = true,
+                  forced_width = dpi(16), forced_height = dpi(16), widget = wibox.widget.imagebox },
+                margins = dpi(5), widget = wibox.container.margin,
+            },
+            shape  = ui.rounded(dpi(5)),
+            widget = wibox.container.background,
+        }
+        btn:connect_signal("mouse::enter", function() btn.bg = P.accent .. "55" end)
+        btn:connect_signal("mouse::leave", function() btn.bg = nil end)
+        btn:buttons(awful.button({}, 1, function() net_stop(n) end))
+        awful.tooltip { objects = { btn }, text = "Unmount (stops " .. n.unit .. ")" }
+    end
+    local box = wibox.widget {
+        {
+            { left, nil, btn and { btn, valign = "center", widget = wibox.container.place },
+              layout = wibox.layout.align.horizontal },
+            left = dpi(10), right = dpi(6), top = dpi(6), bottom = dpi(6),
+            widget = wibox.container.margin,
+        },
+        shape  = ui.rounded(dpi(6)),
+        forced_width = ROW_W,
+        widget = wibox.container.background,
+    }
+    box:connect_signal("mouse::enter", function() box.bg = P.bg1 end)
+    box:connect_signal("mouse::leave", function() box.bg = nil end)
+    left:buttons(awful.button({}, 1, function() popup.visible = false; net_open(n) end))
+    return box
+end
+
+local function heading(text)
+    return { markup = string.format('<span foreground="%s">%s</span>', P.dim, text),
+             widget = wibox.widget.textbox }
+end
+
 render_popup = function()
     local rows = { spacing = dpi(2), layout = wibox.layout.fixed.vertical }
-    rows[#rows + 1] = { markup = string.format('<span foreground="%s">Removable Devices</span>', P.dim),
-                        widget = wibox.widget.textbox }
-    for _, f in ipairs(state.fs) do rows[#rows + 1] = row(f) end
+    if #state.fs > 0 then
+        rows[#rows + 1] = heading("Removable Devices")
+        for _, f in ipairs(state.fs) do rows[#rows + 1] = row(f) end
+    end
+    if #state.net > 0 then
+        if #state.fs > 0 then
+            rows[#rows + 1] = wibox.widget { forced_height = dpi(6), widget = wibox.container.background }
+        end
+        rows[#rows + 1] = heading("Network Drives")
+        for _, n in ipairs(state.net) do rows[#rows + 1] = net_row(n) end
+    end
     popup.widget = wibox.widget { rows, margins = dpi(8), widget = wibox.container.margin }
 end
 
@@ -427,7 +568,8 @@ function M.dropdown()
         ui.on_accent(function(col) if popup then popup.border_color = col end end)
     end
     if popup.visible then popup.visible = false; return end
-    if #state.fs == 0 then return end
+    if #state.fs == 0 and #state.net == 0 then return end
+    M.refresh_net()   -- network state is polled: freshen it while the list is open
     render_popup()
     local s = awful.screen.focused()
     local wa, mc = s.workarea, mouse.coords()
@@ -455,21 +597,27 @@ function M.widget(wrap)
             for _, f in ipairs(state.fs) do
                 t[#t + 1] = name_of(f) .. (f.locked and " — locked" or f.mount and (" — " .. f.mount) or " — not mounted")
             end
+            for _, n in ipairs(state.net) do
+                if n.mounted then t[#t + 1] = n.name .. " — " .. n.path end
+            end
             return #t > 0 and table.concat(t, "\n") or "No removable devices"
         end,
     }
     local outer = wrap and wrap(w) or w
-    outer.visible = #state.fs > 0
+    outer.visible = shown()
     outers[outer] = true
     return outer
 end
 
 function M.setup(args) for k, v in pairs(args or {}) do cfg[k] = v end end
 
-M._apply, M._parse = apply, parse   -- test hooks
+M._apply, M._parse, M._parse_net = apply, parse, parse_net   -- test hooks
+M._set_net = function(out) state.net = parse_net(out); update() end
 
 require("dbuswatch").on_udisks(M.refresh)
 gears.timer { timeout = cfg.poll, autostart = true, callback = M.refresh }   -- fallback
+gears.timer { timeout = cfg.net_poll, autostart = true, callback = M.refresh_net }
+M.refresh_net()
 M.refresh()
 
 return M

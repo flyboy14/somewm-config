@@ -236,6 +236,7 @@ local battery = require("battery")    -- battery icon + low-battery warnings
 netw.setup { terminal = terminal }
 local volume = require("volume")   -- volume icon + device menu (volume.lua)
 volume.setup { mixer = "pwvucontrol" }
+require("sharedetect").setup()   -- Do Not Disturb while the screen is shared (sharedetect.lua)
 local clipboard = require("clipboard")   -- cliphist history + Alt+F3 picker (clipboard.lua)
 clipboard.setup()
 barwidgets.setup { terminal = terminal }
@@ -707,9 +708,9 @@ screen.connect_signal("request::desktop_decoration", function(s)
                     widget = wibox.container.margin,
                 },
                 {   -- spacing 2 + pad 3 each side keeps the old 8px rhythm
-                    ui.hover(mykbdlayout, { inset = 3 }),   -- right after the systray
-                    -- removable drives: hidden (hover padding included) when none plugged in
+                    -- removable + network drives: hidden (hover padding included) when none present
                     require("drives").widget(function(w) return ui.hover(w, { inset = 3, pad = 3 }) end),
+                    ui.hover(mykbdlayout, { inset = 3 }),
                     ui.hover(netw.wifi(),      { inset = 3, pad = 3, key = "wifi" }),
                     ui.hover(netw.bluetooth(), { inset = 3, pad = 3, key = "bluetooth" }),
                     ui.hover(gsc.widget(),     { inset = 3, pad = 3, key = "gsconnect" }),

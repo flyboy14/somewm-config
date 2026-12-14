@@ -728,6 +728,7 @@ function M.clock(s, args)
                 },
                 { format = args.format or "%a %b %d  %-I:%M %p", widget = wibox.widget.textclock },
                 dot, dnd,
+                require("sharedetect").widget(),   -- red screen-share / camera icons
                 spacing = dpi(9),
                 layout  = wibox.layout.fixed.horizontal,
             },
