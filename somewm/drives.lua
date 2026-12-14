@@ -181,11 +181,17 @@ local function mount(f)
     end)
 end
 
+-- folders open in the running Worker when there is one (fileopen.lua)
+local function open_folder(path)
+    if cfg.file_manager[1] == "worker" then return require("fileopen").open(path) end
+    local argv = gears.table.clone(cfg.file_manager)
+    argv[#argv + 1] = path
+    awful.spawn(argv)
+end
+
 local function open(f)
     if not f.mount then return mount(f) end
-    local argv = gears.table.clone(cfg.file_manager)
-    argv[#argv + 1] = f.mount
-    awful.spawn(argv)
+    open_folder(f.mount)
 end
 
 -- Unmount; lock its LUKS container; power the drive off when nothing else
@@ -409,9 +415,7 @@ end
 
 local function net_open(n)
     if not n.mounted then return net_start(n) end
-    local argv = gears.table.clone(cfg.file_manager)
-    argv[#argv + 1] = n.path
-    awful.spawn(argv)
+    open_folder(n.path)
 end
 
 -- ------------------------------------------------------------------ dropdown

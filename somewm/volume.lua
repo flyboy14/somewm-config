@@ -89,10 +89,13 @@ function M.refresh()
         for _, s in ipairs(sinks) do
             if s.name == def_sink then st.pct, st.muted, st.sink_desc = s.pct, s.muted, s.desc end
         end
+        local was_muted = st.mic_muted
         st.mic_muted, st.source_desc = false, nil
         for _, s in ipairs(sources) do
             if s.name == def_src then st.mic_muted, st.source_desc = s.muted, s.desc end
         end
+        -- the clock's mic-in-use icon shows muted state too (sharedetect.lua)
+        if st.mic_muted ~= was_muted then awesome.emit_signal("volume::mic_muted", st.mic_muted) end
         render()
     end)
 end
@@ -118,6 +121,7 @@ end
 local function scroll_up()   scroll(1) end
 local function scroll_down() scroll(-1) end
 function M.toggle_mute() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end
+function M.mic_muted() return st.mic_muted end   -- for the clock panel's Privacy card
 function M.toggle_mic() osd.mic("pactl set-source-mute @DEFAULT_SOURCE@ toggle") end
 -- run-or-raise: an open mixer is pulled to the current workspace and raised;
 -- note_launch (inside run_or_raise) lets a fresh one take focus past the guard

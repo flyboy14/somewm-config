@@ -1,6 +1,7 @@
 -- Privacy indicators + auto Do Not Disturb.
 --   * red screen icon (and DND) while the screen is being shared
 --   * red camera icon while an app has the camera open
+--   * red mic icon while an app records from a microphone
 --
 -- Screen sharing on wlroots goes through xdg-desktop-portal-wlr, which feeds
 -- the share as a PipeWire Video/Source node owned by its own process. To stay
@@ -17,12 +18,16 @@
 -- /dev/video* node; re-confirmed every 30s while active.
 --   require("sharedetect").setup()
 --   require("sharedetect").widget()  -- red icons for the clock pill, shown only while active
---   require("sharedetect").sharing / .camera   -- current state (bool)
+-- Controls (stop sharing, go to camera app) are in the clock panel's Privacy card.
+-- Mic: event-driven via `pactl subscribe` (source-output new/change/remove);
+-- each event runs one query for recording streams that aren't monitor
+-- captures (desktop audio), mixer peak meters, or paused (corked).
+--   require("sharedetect").sharing / .camera / .mic   -- current state (bool)
 local awful   = require("awful")
 local gears   = require("gears")
 local naughty = require("naughty")
 
-local M = { sharing = false, camera = false }
+local M = { sharing = false, camera = false, mic = false }
 local wibox     = require("wibox")
 local beautiful = require("beautiful")
 local dpi       = beautiful.xresources.apply_dpi
@@ -136,10 +141,10 @@ local function ppid_of(pid)
     local st = read_first("/proc/" .. pid .. "/stat")
     return st and tonumber(st:match("^%d+ %b() %S+ (%d+)"))
 end
-function M.raise_camera_app()
+local function raise_pids(pids)
     local by_pid = {}
     for _, c in ipairs(client.get()) do if c.pid then by_pid[c.pid] = c end end
-    for _, pid in ipairs(M.camera_pids or {}) do
+    for _, pid in ipairs(pids or {}) do
         local p, hops = pid, 0
         while p and p > 1 and hops < 20 do
             if by_pid[p] then by_pid[p]:jump_to(); return true end
@@ -148,19 +153,63 @@ function M.raise_camera_app()
     end
     return false
 end
+function M.raise_camera_app() return raise_pids(M.camera_pids) end
+function M.raise_mic_app() return raise_pids(M.mic_pids) end
+
+------------------------------------------------------------------ mic
+-- "pid app" per live recording stream from a real (non-monitor) source
+local MIC_CMD = [[
+{ pactl -f json list sources; pactl -f json list source-outputs; } 2>/dev/null | jq -rs '
+  (.[0] | map({ key: (.index | tostring), value: .name }) | from_entries) as $src
+  | .[1][]
+  | select((($src[(.source | tostring)] // "") | endswith(".monitor")) | not)
+  | select((.properties["media.name"] // "") != "Peak detect")
+  | select(.corked == false)
+  | "\(.properties["application.process.id"] // 0) \(.properties["application.name"] // .properties["application.process.binary"] // "?")"
+' 2>/dev/null
+]]
+local function set_mic(on)
+    if on == M.mic then return end
+    M.mic = on
+    awesome.emit_signal("sharedetect::mic", on)
+end
+function M.check_mic()
+    awful.spawn.easy_async_with_shell(MIC_CMD, function(out)
+        local pids, names, seen = {}, {}, {}
+        for pid, app in out:gmatch("(%d+) ([^\n]+)") do
+            pids[#pids + 1] = tonumber(pid)
+            if not seen[app] then seen[app] = true; names[#names + 1] = app end
+        end
+        M.mic_pids = pids
+        M.mic_users = #names > 0 and table.concat(names, ", ") or nil
+        set_mic(#pids > 0)
+        awesome.emit_signal("sharedetect::mic", M.mic)   -- users may change while on
+    end)
+end
+function M.toggle_mic_mute()
+    -- same path as the mic key (OSD); the panel re-reads the mute state once
+    -- volume.lua has picked up the change
+    require("osd").mic("pactl set-source-mute @DEFAULT_SOURCE@ toggle")
+    gears.timer.start_new(0.5, function() awesome.emit_signal("sharedetect::mic", M.mic); return false end)
+end
 
 ------------------------------------------------------------------ widget
 local icon_dir = gears.filesystem.get_configuration_dir() .. "icons/"
-local function red_icon(name)
+local function red_icon(name, color)
     return gears.color.recolor_image(gears.surface.load_uncached(icon_dir .. name .. ".svg"),
-        require("ui").C.red)
+        color or require("ui").C.red)
 end
 
+M.icon = red_icon   -- for the Privacy card in the clock panel (barwidgets.lua)
+
+-- Passive icons: clicks fall through to the clock (panel / DND); the stop /
+-- go-to controls live in the clock panel's Privacy card.
 function M.widget()
-    local function ind(name, tip_fn)
+    local function ind(name, tip_fn, size)
+        size = dpi(size or 14)
         -- sized for the clock pill (next to its DND mark), centred like it
         local w = wibox.widget {
-            { image = red_icon(name), resize = true, forced_width = dpi(14), forced_height = dpi(14),
+            { image = red_icon(name), resize = true, forced_width = size, forced_height = size,
               widget = wibox.widget.imagebox },
             valign = "center", halign = "center",
             widget = wibox.container.place,
@@ -173,17 +222,26 @@ function M.widget()
     local cam = ind("cam-on", function()
         return "Camera in use" .. (M.camera_users and (": " .. M.camera_users) or "")
     end)
-    share:buttons { awful.button({}, 1, M.stop_sharing) }
-    cam:buttons { awful.button({}, 1, M.raise_camera_app) }
-    local w = wibox.widget { share, cam, spacing = dpi(4), layout = wibox.layout.fixed.horizontal }
+    local mic = ind("osd-mic", function()
+        local muted = require("volume").mic_muted()
+        return "Microphone in use" .. (M.mic_users and (": " .. M.mic_users) or "")
+            .. (muted and " (muted)" or "")
+    end)
+    -- app has the mic open: red mic; system mic muted: dim crossed mic
+    local mic_live, mic_muted = red_icon("osd-mic"), red_icon("osd-mic-off", require("ui").C.dim)
+    local mic_img = mic:get_children()[1]
+    local w = wibox.widget { share, mic, cam, spacing = dpi(4), layout = wibox.layout.fixed.horizontal }
     -- hide the whole group when idle, so it adds no gap to the clock
     local function sync()
-        share.visible, cam.visible = M.sharing, M.camera
-        w.visible = M.sharing or M.camera
+        share.visible, cam.visible, mic.visible = M.sharing, M.camera, M.mic
+        mic_img.image = require("volume").mic_muted() and mic_muted or mic_live
+        w.visible = M.sharing or M.camera or M.mic
     end
     sync()
     awesome.connect_signal("sharedetect::changed", sync)
     awesome.connect_signal("sharedetect::camera", sync)
+    awesome.connect_signal("sharedetect::mic", sync)
+    awesome.connect_signal("volume::mic_muted", sync)
     return w
 end
 
@@ -199,8 +257,9 @@ function M.check()
     end)
 end
 
--- Stop sharing: destroy the portal's PipeWire stream(s). The sharing app sees
--- the stream end, same as its own "stop sharing" button.
+-- Stop sharing (Privacy card button only, never a direct icon click): destroy the
+-- portal's PipeWire stream(s). The sharing app sees the stream end, same as
+-- its own "stop sharing" button.
 function M.stop_sharing()
     awful.spawn.easy_async_with_shell(CHECK_CMD, function(out)
         for _, id in ipairs(stream_ids(out)) do
@@ -265,6 +324,27 @@ function M.setup()
         dying = true
         if pid then awesome.kill(pid, 15) end
     end)
+
+    -- mic: recording streams come and go as source-outputs
+    local mic_pid
+    local mic_pending = gears.timer { timeout = 0.3, single_shot = true, callback = M.check_mic }
+    local function watch_mic()
+        if dying then return end
+        mic_pid = awful.spawn.with_line_callback({ "pactl", "subscribe" }, {
+            stdout = function(line)
+                if line:find("source-output", 1, true) then mic_pending:again() end
+            end,
+            exit = function()
+                mic_pid = nil
+                if dying then return end
+                gears.timer.start_new(3, function() watch_mic(); M.check_mic(); return false end)
+            end,
+        })
+        if type(mic_pid) ~= "number" then mic_pid = nil end
+    end
+    watch_mic()
+    awesome.connect_signal("exit", function() if mic_pid then awesome.kill(mic_pid, 15) end end)
+    M.check_mic()
 
     -- camera: the USB device behind each /dev/video* node (found once)
     awful.spawn.easy_async_with_shell(

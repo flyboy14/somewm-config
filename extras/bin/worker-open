@@ -1,0 +1,17 @@
+#!/bin/sh
+# Folder opener used by ~/.local/share/applications/worker.desktop.
+# Under somewm the path is relayed to the compositor (fileopen.lua), which
+# opens it in the already-running Worker instead of starting a second one.
+# Anywhere else, or if the relay fails, it is a plain exec of Worker.
+if [ $# -eq 1 ] && [ "$XDG_CURRENT_DESKTOP" = somewm ] && command -v somewm-client >/dev/null 2>&1; then
+    case "$1" in
+        *']=='*|*'
+'*) ;;
+        *)
+            if somewm-client eval "return require('fileopen').open([==[$1]==])" 2>/dev/null \
+                | grep -qE '^(queued|spawned)$'; then
+                exit 0
+            fi ;;
+    esac
+fi
+exec worker "$@"

@@ -374,7 +374,7 @@ end
 local function header_button(label, fn)
     local b = wibox.widget {
         { markup = label, widget = wibox.widget.textbox },
-        left = dpi(8), right = dpi(8), top = dpi(2), bottom = dpi(2),
+        left = dpi(8), right = dpi(8), top = dpi(1), bottom = dpi(3),   -- 1px up: the font sits low
         widget = wibox.container.margin,
     }
     local bg = wibox.widget {
@@ -582,17 +582,77 @@ local function card(w)
     }
 end
 
+-- Privacy card: what is live (screen share / camera) with its controls.
+-- Only present while something is active; sharedetect.lua does detection.
+local function privacy_button(label, fn, bg, fg)
+    local w = wibox.widget {
+        { markup = string.format('<span foreground="%s">%s</span>', fg, label), widget = wibox.widget.textbox },
+        left = dpi(8), right = dpi(8), top = dpi(1), bottom = dpi(3),   -- 1px up: the font sits low
+        widget = wibox.container.margin,
+    }
+    local b = wibox.widget { w, bg = bg, shape = rounded(dpi(4)), widget = wibox.container.background }
+    b:buttons { awful.button({}, 1, fn) }
+    return b
+end
+
+local function privacy_row(icon, text, buttons)
+    return wibox.widget {
+        {
+            { image = icon, resize = true, forced_width = dpi(16), forced_height = dpi(16),
+              widget = wibox.widget.imagebox },
+            valign = "center", widget = wibox.container.place,
+        },
+        { markup = text, valign = "center", widget = wibox.widget.textbox },
+        buttons,
+        spacing = dpi(8),
+        layout  = wibox.layout.align.horizontal,
+    }
+end
+
+local function privacy_card()
+    local sd = require("sharedetect")
+    if not (sd.sharing or sd.camera or sd.mic) then return nil end
+    local rows = wibox.widget { spacing = dpi(8), layout = wibox.layout.fixed.vertical }
+    rows:add(wibox.widget { markup = "<b>Privacy</b>", widget = wibox.widget.textbox })
+    if sd.sharing then
+        rows:add(privacy_row(sd.icon("screen-share"), "  Screen is shared",
+            privacy_button("Stop sharing", function() sd.stop_sharing() end, C.crit, beautiful.bg_normal)))
+    end
+    if sd.camera then
+        rows:add(privacy_row(sd.icon("cam-on"),
+            "  Camera: " .. gears.string.xml_escape(sd.camera_users or "in use"),
+            privacy_button("Show app", function()
+                if popup then popup.visible = false end
+                sd.raise_camera_app()
+            end, beautiful.bg_normal, C.value)))
+    end
+    if sd.mic then
+        local muted = require("volume").mic_muted()
+        rows:add(privacy_row(muted and sd.icon("osd-mic-off", require("ui").C.dim) or sd.icon("osd-mic"),
+            "  Mic: " .. gears.string.xml_escape(sd.mic_users or "in use") .. (muted and " (muted)" or ""),
+            wibox.widget {
+                privacy_button(muted and "Unmute" or "Mute", function() sd.toggle_mic_mute() end,
+                    beautiful.bg_normal, C.value),
+                privacy_button("Show app", function()
+                    if popup then popup.visible = false end
+                    sd.raise_mic_app()
+                end, beautiful.bg_normal, C.value),
+                spacing = dpi(6), layout = wibox.layout.fixed.horizontal,
+            }))
+    end
+    return card(rows)
+end
+
 local function popup_content()
+    -- right column; the Privacy card (on top) exists only while something is live
+    local right = wibox.widget { spacing = dpi(8), layout = wibox.layout.fixed.vertical }
+    local priv = privacy_card()
+    if priv then right:add(priv) end
+    right:add(card(calendar_column()), card(world_column()), card(weather.card()))
     return wibox.widget {
         {
             notif_column(),
-            {
-                card(calendar_column()),
-                card(world_column()),
-                card(weather.card()),
-                spacing = dpi(8),
-                layout  = wibox.layout.fixed.vertical,
-            },
+            right,
             spacing = dpi(14),
             layout  = wibox.layout.fixed.horizontal,
         },
@@ -609,6 +669,11 @@ rebuild_popup = function()
     render_bells()
 end
 weather.on_update(function() rebuild_popup() end)
+-- Privacy card appears / updates / goes away live while the panel is open
+awesome.connect_signal("sharedetect::changed", function() rebuild_popup() end)
+awesome.connect_signal("sharedetect::camera", function() rebuild_popup() end)
+awesome.connect_signal("sharedetect::mic", function() rebuild_popup() end)
+awesome.connect_signal("volume::mic_muted", function() rebuild_popup() end)   -- Mute/Unmute label
 
 local function toggle_popup(s)
     if not popup then
@@ -646,6 +711,9 @@ local function toggle_popup(s)
     popup.y = wa.y + dpi(6)
     hide_all_tooltips()
     popup.visible = true
+    -- re-verify sharing on open (cheap, one PipeWire query): a missed portal
+    -- event must not hide the Privacy card; a change rebuilds the panel
+    require("sharedetect").check()
     render_bells()
 end
 
@@ -678,8 +746,8 @@ naughty.connect_signal("added", function(n)
 end)
 naughty.connect_signal("property::suspended", render_bells)
 
--- GNOME-style clock: time + unread dot / DND mark; click opens the combined
--- notifications + calendar panel, right click toggles Do Not Disturb.
+-- GNOME-style clock: time + unread dot / DND mark; left or right click opens
+-- the combined notifications + calendar panel (DND toggle lives in the panel).
 local clocks = setmetatable({}, { __mode = "k" })   -- weak: unplugged screens
 
 local dot_svg = gears.surface.load_uncached(gears.filesystem.get_configuration_dir() .. "icons/dot.svg")
@@ -757,10 +825,7 @@ function M.clock(s, args)
     }
     w:buttons {
         awful.button({}, 1, function() toggle_popup(s) end),
-        awful.button({}, 3, function()
-            naughty.suspended = not naughty.suspended
-            render_bells(); rebuild_popup()
-        end),
+        awful.button({}, 3, function() toggle_popup(s) end),   -- DND: button in the panel
     }
     render_clocks()
     return w

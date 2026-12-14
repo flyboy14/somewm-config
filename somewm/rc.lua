@@ -788,7 +788,7 @@ awful.keyboard.append_global_keybindings({
         }
     end, { description = "lua execute prompt", group = "somewm" }),
     awful.key({ modkey }, "x", function() barwidgets.toggle_center() end,
-        { description = "notifications + calendar (DND: right-click clock)", group = "somewm" }),
+        { description = "notifications + calendar", group = "somewm" }),
     awful.key({ modkey }, "space", function()
         local n = select(2, (awful.input.xkb_layout or "us"):gsub(",", ",")) + 1
         awesome.xkb_set_layout_group(((awesome.xkb_get_layout_group() or 0) + 1) % n)
