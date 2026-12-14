@@ -9,7 +9,7 @@
 --   click number   mixer (pwvucontrol) raised on top, pulled to this workspace
 --   click mic      (shown only while the mic is muted) unmute mic
 --   right click    menu: output / input devices, mic mute, mixer
---   scroll         ±step% (OSD)
+--   scroll         ±scroll_step% (OSD; finer than the keys)
 local awful     = require("awful")
 local gears     = require("gears")
 local wibox     = require("wibox")
@@ -25,7 +25,7 @@ local C = {
     dim = P.dim,
     red = P.red,
 }
-local cfg = { mixer = "pwvucontrol", mixer_pats = { "pwvucontrol", "pavucontrol" }, step = 6, max = 1.0, show_percent = true }
+local cfg = { mixer = "pwvucontrol", mixer_pats = { "pwvucontrol", "pavucontrol" }, step = 6, scroll_step = 3, max = 1.0, show_percent = true }
 
 local icon_dir = gears.filesystem.get_configuration_dir() .. "icons/"
 local function icon(name, color)
@@ -102,6 +102,9 @@ local function change(arg)
 end
 function M.up()   change(cfg.step .. "%+") end
 function M.down() change(cfg.step .. "%-") end
+-- scrolling is finer than the keys: 100→0 takes twice the scroll distance
+local function scroll_up()   change(cfg.scroll_step .. "%+") end
+local function scroll_down() change(cfg.scroll_step .. "%-") end
 function M.toggle_mute() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end
 function M.toggle_mic() osd.mic("pactl set-source-mute @DEFAULT_SOURCE@ toggle") end
 -- run-or-raise: an open mixer is pulled to the current workspace and raised;
@@ -172,8 +175,8 @@ function M.widget()
     mic:buttons { awful.button({}, 1, M.toggle_mic) }
     w:buttons {
         awful.button({}, 3, show_menu),
-        awful.button({}, 4, M.up),
-        awful.button({}, 5, M.down),
+        awful.button({}, 4, scroll_up),
+        awful.button({}, 5, scroll_down),
     }
     awful.tooltip {
         objects = { w },

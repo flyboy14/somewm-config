@@ -541,7 +541,7 @@ M._grabber = function() return grabber end
 
 function M.toggle()
     if popup and popup.visible then return close() end
-    local s = mouse.screen or awful.screen.focused()
+    local s = awful.screen.focused()
     if not popup then
         popup = awful.popup {
             widget        = wibox.widget.textbox(),
@@ -554,6 +554,7 @@ function M.toggle()
             border_color  = C.accent,
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
+        require("mousewarp").attach(popup)   -- centre pointer on open, back to the window on close
         popup:buttons(gears.table.join(
             awful.button({}, 4, function() set_top(state.top - cfg.wheel_step) end),
             awful.button({}, 5, function() set_top(state.top + cfg.wheel_step) end)
@@ -564,21 +565,12 @@ function M.toggle()
         state.items = items
         apply_filter()
         render()
-        -- opens at the pointer (top-left corner), kept on the pointer's
-        -- screen, same as the app launcher (launcher.lua)
-        local function place()
-            local m, wa = mouse.coords(), s.workarea
-            local bw = popup.border_width or 0
-            local w = cfg.width + 2 * bw
-            local h = (popup.height > 1 and popup.height or dpi(560)) + 2 * bw
-            popup.x = math.max(wa.x, math.min(m.x, wa.x + wa.width - w))
-            popup.y = math.max(wa.y, math.min(m.y, wa.y + wa.height - h))
-        end
+        -- fixed spot: centred, 12% down the focused screen (same as launcher.lua)
+        local wa, bw = s.workarea, popup.border_width or 0
         popup.screen = s
-        place()
+        popup.x = wa.x + math.floor((wa.width - cfg.width - 2 * bw) / 2)
+        popup.y = wa.y + math.floor(wa.height * 0.12)
         popup.visible = true
-        -- re-clamp once the real height is known
-        gears.timer.delayed_call(function() if popup.visible then place() end end)
         grabber = awful.keygrabber {
             autostart = true,
             keypressed_callback = function(_, mods, key)

@@ -314,6 +314,7 @@ function M.picker(s)
             bg = beautiful.bg_normal, border_width = dpi(2), border_color = C.accent,
             shape = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
+        require("mousewarp").attach(picker)   -- centre pointer on open, back to the window on close
     end
     picker.screen = s
     picker.widget = content()

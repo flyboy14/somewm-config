@@ -45,7 +45,7 @@ Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth · phone
 | `cursorhide.lua` | Hides the mouse pointer after 10 s without motion |
 | `dbuswatch.lua` | Shared D-Bus subscriptions (NetworkManager, BlueZ, power profiles) |
 | `ui.lua` | Shared palette and helpers |
-| `traystyle.lua`, `bartext.lua`, `textutil.lua`, `keyrepeat.lua`, `kbdlight.lua`, `rofi.lua` | Small helpers |
+| `traystyle.lua`, `bartext.lua`, `textutil.lua`, `keyrepeat.lua`, `kbdlight.lua` | Small helpers |
 | `extras/` | Firefox link relay and xdg-desktop-portal routing (see below) |
 
 ## Behaviour worth knowing
@@ -91,7 +91,7 @@ Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth · phone
 | Alt+F4, Win+Shift+C | Close |
 | Win+Return | Terminal (run-or-raise) · Win+Shift+Return: new terminal |
 | Win+N / B / L / S / Z / P / J … | Run-or-raise: Firefox, qutebrowser, VS Code, Slack, Telegram, 1Password, Tidal … |
-| Alt+F2 / Win+R | App launcher (rofi) / run prompt in the bar |
+| Alt+F2 / Win+R | App launcher (`launcher.lua`) / run prompt in the bar |
 | Win+A | Claude quick ask |
 | Win+X | Notifications + calendar |
 | Alt+F3 | Clipboard history |
@@ -123,7 +123,7 @@ load, somewm quietly falls back to its default config.
 
 Core: `somewm-git`, `lua-lgi`, `luajit`, `jq`, `curl`, `imagemagick`,
 `networkmanager`, `pipewire` + `wireplumber` (`wpctl`, `pactl`),
-`wl-clipboard`, `cliphist`, `grim`, `slurp`, `rofi`, `swayidle`,
+`wl-clipboard`, `cliphist`, `grim`, `slurp`, `swayidle`,
 `xdg-desktop-portal-wlr`, `xdg-desktop-portal-gtk`, `polkit-gnome`,
 `power-profiles-daemon` or `tuned-ppd`, `playerctl`.
 

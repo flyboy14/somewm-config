@@ -4,7 +4,7 @@
 -- cursor-shape-protocol cursors.
 local gears = require("gears")
 
-local M = { timeout = 10, invisible = "somewm-invisible" }
+local M = { timeout = 4, invisible = "somewm-invisible" }
 
 local hidden = false
 local visible_theme

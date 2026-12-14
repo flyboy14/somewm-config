@@ -203,6 +203,7 @@ require("remotedesktop").setup { pointer_scale = 1.3 }   -- GSConnect phone cont
 local gsc = require("gsconnect")   -- GSConnect autostart + phone widget (gsconnect.lua)
 gsc.setup()
 local dim = require("dim")      -- dim unfocused windows (dim.lua)
+require("mousewarp")             -- pointer follows keyboard focus + centres on pickers (mousewarp.lua)
 dim.setup { darken = 0.30 }   -- black overlay alpha on unfocused windows
 awful.keyboard.append_global_keybindings({
     awful.key({ "Mod4", "Shift" }, "d", function()   -- modkey is defined further down
@@ -280,7 +281,7 @@ end
 spawn_unless_running("swayidle", "swayidle -w before-sleep 'somewm-client lock'")
 awesome.set_idle_timeout("auto-lock", 600, function() awesome.lock() end)
 awesome.set_idle_timeout("screen-off", 660, function() awesome.dpms_off() end)
-require("cursorhide").setup()   -- hide the mouse cursor after 10s without motion
+require("cursorhide").setup()   -- hide the mouse cursor after 4s without motion
 -- Mod4+Shift+i: pause auto-lock / screen-off (presenting, reading)
 awful.keyboard.append_global_keybindings({ awful.key {
     modifiers = { modkey, "Shift" }, key = "i",
@@ -429,7 +430,7 @@ do
         text:set_markup("<b>" .. (names[cur] or cur:upper()) .. "</b>")
     end
     mykbdlayout = wibox.widget {
-        { text, left = dpi(7), right = dpi(7), widget = wibox.container.margin },
+        { text, left = dpi(5), right = dpi(5), widget = wibox.container.margin },
         shape  = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(4)) end,
         widget = wibox.container.background,
     }
@@ -695,7 +696,7 @@ screen.connect_signal("request::desktop_decoration", function(s)
                     widget = wibox.container.margin,
                 },
                 {   -- spacing 2 + pad 3 each side keeps the old 8px rhythm
-                    ui.hover(mykbdlayout),          -- right after the systray
+                    ui.hover(mykbdlayout, { inset = 3 }),   -- right after the systray
                     ui.hover(netw.wifi(),      { inset = 3, pad = 3, key = "wifi" }),
                     ui.hover(netw.bluetooth(), { inset = 3, pad = 3, key = "bluetooth" }),
                     ui.hover(gsc.widget(),     { inset = 3, pad = 3, key = "gsconnect" }),
@@ -784,7 +785,7 @@ awful.keyboard.append_global_keybindings({
 awful.keyboard.append_global_keybindings({
     awful.key({ modkey }, "a", function() claude.toggle() end,
         { description = "Claude quick ask", group = "launcher" }),
-    -- native launcher (launcher.lua); launch() calls note_launch itself. rofi.lua kept.
+    -- native launcher (launcher.lua); launch() calls note_launch itself.
     awful.key({ "Mod1" }, "F2", function() require("launcher").toggle() end,
         { description = "app launcher", group = "launcher" }),
     awful.key({ modkey }, "r", function()

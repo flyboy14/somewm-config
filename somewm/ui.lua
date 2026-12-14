@@ -173,9 +173,16 @@ function M.hover(w, opts)
     local inset, pad = opts.inset or 0, opts.pad or 0
     local inner = pad > 0 and wibox.container.margin(w, pad, pad, 0, 0) or w
     local bg = wibox.container.background(inner)
+    -- offset baked into the path: somewm ignores cr:translate() in shapes
+    local r = dpi(4)
     bg.shape = function(cr, ww, h)
-        cr:translate(0, inset)
-        gears.shape.rounded_rect(cr, ww, h - 2 * inset, dpi(4))
+        local y0, y1 = inset, h - inset
+        cr:new_sub_path()
+        cr:arc(ww - r, y0 + r, r, -math.pi / 2, 0)
+        cr:arc(ww - r, y1 - r, r, 0, math.pi / 2)
+        cr:arc(r, y1 - r, r, math.pi / 2, math.pi)
+        cr:arc(r, y0 + r, r, math.pi, 3 * math.pi / 2)
+        cr:close_path()
     end
     local inside, held = false, false
     local function paint()

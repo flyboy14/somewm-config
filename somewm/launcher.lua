@@ -2,6 +2,7 @@
 -- clipboard picker: wheel/scrollbar move only the view, the highlight follows
 -- the pointer, keyboard keeps the selection visible.
 --   require("launcher").toggle()
+-- Opens centred near the top of the focused screen.
 -- Apps come from Gio (installed .desktop files, NoDisplay/OnlyShowIn honoured),
 -- icons from cfg.icon_theme (then hicolor). Usage counts live in
 -- ~/.cache/somewm/launcher-history (seeded once from rofi's drun cache) and
@@ -285,7 +286,7 @@ local function make_row(it, index, selected)
     row_index[row] = index
     row_cache[it] = row
     row:connect_signal("mouse::enter", function() select_index(index) end)
-    row:buttons(awful.button({}, 1, function() choose(it) end))   -- single click runs, like rofi did
+    row:buttons(awful.button({}, 1, function() choose(it) end))   -- single click runs
     return row
 end
 
@@ -506,19 +507,16 @@ M._key = function(mods, key) on_key(mods, key) end   -- test hooks
 M._scroll = function(d) set_top(state.top + d) end
 M._state = state
 
--- Top-left corner at the pointer, kept on the pointer's screen (as rofi did).
+-- Fixed spot: centred, 12% down the focused screen (same as the clipboard picker).
 local function place(s)
-    local m, wa = mouse.coords(), s.workarea
-    local bw = popup.border_width or 0
-    local w = cfg.width + 2 * bw
-    local h = (popup.height > 1 and popup.height or dpi(420)) + 2 * bw
-    popup.x = math.max(wa.x, math.min(m.x, wa.x + wa.width - w))
-    popup.y = math.max(wa.y, math.min(m.y, wa.y + wa.height - h))
+    local wa, bw = s.workarea, popup.border_width or 0
+    popup.x = wa.x + math.floor((wa.width - cfg.width - 2 * bw) / 2)
+    popup.y = wa.y + math.floor(wa.height * 0.12)
 end
 
 function M.toggle()
     if popup and popup.visible then return close() end
-    local s = mouse.screen or awful.screen.focused()
+    local s = awful.screen.focused()
     if not popup then
         popup = awful.popup {
             widget        = wibox.widget.textbox(),
@@ -531,6 +529,7 @@ function M.toggle()
             border_color  = C.accent,
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
+        require("mousewarp").attach(popup)   -- centre pointer on open, back to the window on close
         popup:buttons(gears.table.join(
             awful.button({}, 4, function() set_top(state.top - cfg.wheel_step) end),
             awful.button({}, 5, function() set_top(state.top + cfg.wheel_step) end)
@@ -559,8 +558,6 @@ function M.toggle()
         end,
         stop_callback = function() stop_repeat(); if popup then popup.visible = false end end,
     }
-    -- re-clamp once the real height is known (fewer rows when few apps match)
-    gears.timer.delayed_call(function() if popup.visible then place(s) end end)
 end
 
 function M.setup(args)

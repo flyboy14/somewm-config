@@ -38,6 +38,7 @@ local M = {}
 
 local P = require("ui").C   -- theme palette (ui.lua)
 local C = {
+    accent = P.accent, -- popup/panel borders, prompt (follows live accent)
     brand = P.brand,   -- warm orange spark
     idle  = P.dim,
     busy  = P.accent,
@@ -111,6 +112,7 @@ local function build_frames()
     end
 end
 require("ui").bind(C, "busy")
+require("ui").bind(C, "accent")
 build_frames()
 
 ---------------------------------------------------------------------------
@@ -1006,9 +1008,9 @@ end
 start_prompt = function()
     if not (popup and popup.visible) then return end
     awful.prompt.run {
-        prompt       = string.format('<span foreground="%s">❯ </span>', C.brand),
+        prompt       = string.format('<span foreground="%s">❯ </span>', C.accent),
         textbox      = prompt_box,
-        bg_cursor    = C.brand,
+        bg_cursor    = C.accent,
         exe_callback = submit,
         done_callback = function()
             -- Esc (or Enter on empty input) while idle closes the popup
@@ -1149,10 +1151,11 @@ function M.toggle(s)
             maximum_width = cfg.width,
             bg            = beautiful.bg_normal,
             border_width  = dpi(2),
-            border_color  = C.brand,
+            border_color  = C.accent,
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
         require("ui").track(popup, "claude")
+        require("mousewarp").attach(popup)   -- centre pointer on open, back to the window on close
         popup:connect_signal("property::visible", function()
             if not popup.visible then awful.keygrabber.stop() end
         end)
@@ -1310,7 +1313,7 @@ function M.toggle_panel()
             maximum_width = cfg.panel_width,
             bg            = beautiful.bg_normal,
             border_width  = dpi(2),
-            border_color  = C.brand,
+            border_color  = C.accent,
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
         panel:connect_signal("mouse::leave", function() panel.visible = false end)
@@ -1430,9 +1433,12 @@ M._tilix_id = tilix_id
 gears.timer { timeout = 3, autostart = true, call_now = true, callback = refresh_sessions }
 
 -- live accent change: re-render the frames in the new colour and redraw
-require("ui").on_accent(function()
+require("ui").on_accent(function(color)
     build_frames()
     paint_icons()
+    -- quick-ask popup and sessions panel follow the accent (bubble keeps brand)
+    if popup then popup.border_color = color end
+    if panel then panel.border_color = color end
 end)
 
 return M
