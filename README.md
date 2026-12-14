@@ -38,6 +38,7 @@ Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth · phone
 | `gsconnect.lua` + `remotedesktop.lua` | GSConnect (KDE Connect) without GNOME Shell: phone battery, actions, clipboard sync, and remote input from the phone |
 | `dim.lua` | Darkens unfocused windows |
 | `barfade.lua` | See-through bars that turn solid when a window touches them |
+| `taskbarhide.lua` | Hides the bottom taskbar when the workspace has only one window |
 | `kbfix.lua` | Binds letter keys by keycode, so hotkeys also work on the Russian layout |
 | `kblayout.lua` | Remembers the keyboard layout per app |
 | `escclose.lua` | Esc closes any open popup, menu or panel |

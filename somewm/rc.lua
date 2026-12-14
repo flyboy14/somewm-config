@@ -723,6 +723,8 @@ screen.connect_signal("request::desktop_decoration", function(s)
 
     -- semi-transparent bars, solid while a window touches them (barfade.lua)
     require("barfade").attach(s, { s.mywibox, s.mytaskbar })
+    -- bottom bar hidden while the workspace has a single window (taskbarhide.lua)
+    require("taskbarhide").attach(s, s.mytaskbar)
 end)
 
 -- Mouse bindings
