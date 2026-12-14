@@ -175,7 +175,7 @@ function M.hover_attach(bg, opts)
     local top, bottom = opts.inset_top or inset, opts.inset_bottom or inset
     -- offset baked into the path: somewm ignores cr:translate() in shapes
     local r = dpi(4)
-    bg.shape = function(cr, ww, h)
+    local shape = function(cr, ww, h)
         local y0, y1 = top, h - bottom
         cr:new_sub_path()
         cr:arc(ww - r, y0 + r, r, -math.pi / 2, 0)
@@ -185,9 +185,14 @@ function M.hover_attach(bg, opts)
         cr:close_path()
     end
     local inside, held = false, false
+    -- The shape is set only while a highlight shows: somewm re-evaluates every
+    -- widget shape on each bar relayout, and ~20 idle shapes cost real CPU.
     local function paint()
-        bg.bg = held and mix(M.C.bg1, M.C.fg, 0.12)
+        local color = held and mix(M.C.bg1, M.C.fg, 0.12)
             or (inside or (opts.key and is_active(opts.key))) and M.C.bg1 or nil
+        if color == bg.bg then return end
+        bg.shape = color and shape or nil
+        bg.bg = color
     end
     if opts.key then
         hovering[opts.key] = hovering[opts.key] or setmetatable({}, { __mode = "k" })

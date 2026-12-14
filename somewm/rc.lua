@@ -708,6 +708,8 @@ screen.connect_signal("request::desktop_decoration", function(s)
                 },
                 {   -- spacing 2 + pad 3 each side keeps the old 8px rhythm
                     ui.hover(mykbdlayout, { inset = 3 }),   -- right after the systray
+                    -- removable drives: hidden (hover padding included) when none plugged in
+                    require("drives").widget(function(w) return ui.hover(w, { inset = 3, pad = 3 }) end),
                     ui.hover(netw.wifi(),      { inset = 3, pad = 3, key = "wifi" }),
                     ui.hover(netw.bluetooth(), { inset = 3, pad = 3, key = "bluetooth" }),
                     ui.hover(gsc.widget(),     { inset = 3, pad = 3, key = "gsconnect" }),

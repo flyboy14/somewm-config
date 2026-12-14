@@ -376,7 +376,7 @@ local function set_anim(mode)
     if anim.timer then anim.timer:stop(); anim.timer = nil end
     if mode ~= "idle" then
         anim.timer = gears.timer {
-            timeout   = mode == "busy" and 0.1 or 0.6,
+            timeout   = mode == "busy" and 0.1 or 0.6,   -- busy spin 10 fps (5 looked choppy)
             autostart = true,
             callback  = function() anim.frame = anim.frame + 1; paint_icons() end,
         }
@@ -560,7 +560,7 @@ bubble_render = function()
     p.visible = true
     if not bubble.ticker then
         bubble.ticker = gears.timer {
-            timeout = 1, autostart = true,
+            timeout = 1,
             callback = function()
                 if bubble.hover then return end   -- reading it: don't expire
                 local now, keep = os.time(), {}
@@ -568,9 +568,12 @@ bubble_render = function()
                     if it.expires > now then keep[#keep + 1] = it end
                 end
                 if #keep ~= #bubble.items then bubble.items = keep; bubble_render() end
+                -- nothing left to expire: sleep until the next bubble
+                if #bubble.items == 0 then bubble.ticker:stop() end
             end,
         }
     end
+    if not bubble.ticker.started then bubble.ticker:start() end
 end
 
 local function notify(sess, kind)

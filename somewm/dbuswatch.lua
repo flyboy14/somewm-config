@@ -5,6 +5,7 @@
 --   dw.on_connectivity(fn)  -- NM connectivity / primary connection changed
 --   dw.on_bluez(fn)         -- adapter power, device connect/pair/battery changed
 --   dw.on_ppd(fn)           -- power profile changed (power-profiles-daemon / tuned-ppd)
+--   dw.on_udisks(fn)        -- drive/filesystem added, removed, mounted or unmounted
 -- The GDBus system connection belongs to the process and survives
 -- awesome.restart() (in-process Lua reload); a subscription left behind would
 -- call into a dead Lua state, so everything is unsubscribed on "exit".
@@ -15,7 +16,7 @@ local M = {}
 
 local bus
 local subs = {}
-local handlers = { nm = {}, conn = {}, bluez = {}, ppd = {} }
+local handlers = { nm = {}, conn = {}, bluez = {}, ppd = {}, udisks = {} }
 
 local function get_bus()
     if bus == nil then
@@ -94,6 +95,16 @@ local function start()
     subscribe("org.freedesktop.UPower.PowerProfiles", "org.freedesktop.DBus.Properties", "PropertiesChanged",
         function() fire("ppd", 0.2) end)
 
+    -- UDisks2: drives/filesystems appear or vanish, mount points change
+    subscribe("org.freedesktop.UDisks2", "org.freedesktop.DBus.ObjectManager", "InterfacesAdded", function() fire("udisks", 0.6) end)
+    subscribe("org.freedesktop.UDisks2", "org.freedesktop.DBus.ObjectManager", "InterfacesRemoved", function() fire("udisks", 0.6) end)
+    subscribe("org.freedesktop.UDisks2", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+        function(_, params)
+            local iface = params:get_child_value(0):get_string()
+            if iface == "org.freedesktop.UDisks2.Filesystem" or iface == "org.freedesktop.UDisks2.Block"
+                or iface == "org.freedesktop.UDisks2.Drive" then fire("udisks", 0.6) end
+        end)
+
     awesome.connect_signal("exit", function()
         local b = get_bus()
         for _, id in ipairs(subs) do pcall(function() b:signal_unsubscribe(id) end) end
@@ -105,5 +116,6 @@ function M.on_nm(fn)           start(); table.insert(handlers.nm, fn) end
 function M.on_connectivity(fn) start(); table.insert(handlers.conn, fn) end
 function M.on_bluez(fn)        start(); table.insert(handlers.bluez, fn) end
 function M.on_ppd(fn)          start(); table.insert(handlers.ppd, fn) end
+function M.on_udisks(fn)       start(); table.insert(handlers.udisks, fn) end
 
 return M

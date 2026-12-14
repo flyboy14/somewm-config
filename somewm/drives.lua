@@ -3,7 +3,14 @@
 --   * eject icon otherwise; click → dropdown listing its filesystems:
 --       mounted   → row click opens the folder, ⏏ unmounts (locks LUKS,
 --                   powers the drive off once nothing on it is mounted)
---       unmounted → row click mounts it (nothing auto-mounts outside GNOME)
+--       unmounted → row click mounts it
+--       locked LUKS → row click asks for the passphrase and unlocks it
+--                   (automount then mounts the unlocked filesystem)
+--   * automount (cfg.automount): a filesystem that newly APPEARS unmounted is
+--     mounted + "Open" notification. One you unmount/eject stays unmounted
+--     while plugged in (only a re-plug is new). The set of devices already
+--     seen lives in $XDG_RUNTIME_DIR, so a config reload re-mounts nothing,
+--     while a fresh login mounts what's plugged in (like GNOME).
 -- Data: lsblk (removable = top-level disk with HOTPLUG or RM); refresh is
 -- event-driven via UDisks2 D-Bus signals (dbuswatch.on_udisks) + slow poll.
 --   local drives = require("drives")
@@ -19,7 +26,7 @@ local dpi       = beautiful.xresources.apply_dpi
 
 local M = {}
 local P = ui.C
-local cfg = { file_manager = { "worker" }, poll = 60 }
+local cfg = { file_manager = { "worker" }, poll = 60, automount = true }
 
 local icon_dir = gears.filesystem.get_configuration_dir() .. "icons/"
 local function icon(name, color)
@@ -52,6 +59,10 @@ local function parse(out)
         end
         return e
     end
+    local unlocked = {}   -- LUKS partitions that already have a cleartext child
+    for _, e in ipairs(order) do
+        if e.type == "crypt" and e.pkname ~= "" then unlocked[e.pkname] = true end
+    end
     local fs = {}
     for _, e in ipairs(order) do
         local d = disk_of(e)
@@ -59,7 +70,13 @@ local function parse(out)
         -- a filesystem we can mount (skip LUKS containers / LVM PVs / swap)
         local mountable = e.fstype ~= "" and e.fstype ~= "crypto_LUKS"
             and e.fstype ~= "LVM2_member" and e.fstype ~= "swap"
-        if removable and mountable then
+        if removable and e.fstype == "crypto_LUKS" and not unlocked[e.name] then
+            fs[#fs + 1] = {
+                dev = e.name, disk = d.name, locked = true,
+                label = e.label ~= "" and e.label or nil, size = e.size, fstype = e.fstype,
+                model = ((d.vendor or "") .. " " .. (d.model or "")):gsub("^%s+", ""):gsub("%s+$", ""),
+            }
+        elseif removable and mountable then
             local parent = by[e.pkname]
             fs[#fs + 1] = {
                 dev   = e.name,
@@ -77,7 +94,10 @@ local function parse(out)
     return fs
 end
 
+local automount   -- forward (needs the actions below)
+
 local function apply(fs)
+    if automount then automount(fs) end
     state.fs = fs
     for w in pairs(outers) do w.visible = #fs > 0 end
     if popup and popup.visible then
@@ -147,12 +167,183 @@ local function eject(f)
     end)
 end
 
+-- ------------------------------------------------------------------ unlock
+-- Passphrase box: a keygrabber collects the text (shown as dots); the
+-- passphrase reaches udisksctl through a 0600 key file in $XDG_RUNTIME_DIR
+-- that is deleted as soon as udisksctl exits (never on a command line).
+local pw = { popup = nil, grabber = nil, text = "", f = nil, err = nil, busy = false }
+local GLib = require("lgi").GLib
+
+local function pw_render()
+    local dots = string.rep("•", GLib.utf8_strlen(pw.text, -1))
+    local entry = pw.busy and string.format('<span foreground="%s">Unlocking…</span>', P.dim)
+        or (dots ~= "" and dots .. "▏" or string.format('<span foreground="%s">Passphrase</span>', P.dim))
+    pw.popup.widget = wibox.widget {
+        {
+            { markup = string.format("Unlock <b>%s</b>", gears.string.xml_escape(name_of(pw.f))),
+              widget = wibox.widget.textbox },
+            { markup = string.format('<span foreground="%s" size="small">%s · %s</span>', P.dim,
+                  gears.string.xml_escape(pw.f.size), gears.string.xml_escape(pw.f.dev)),
+              widget = wibox.widget.textbox },
+            {
+                { { markup = entry, widget = wibox.widget.textbox },
+                  left = dpi(10), right = dpi(10), top = dpi(8), bottom = dpi(8),
+                  widget = wibox.container.margin },
+                bg = P.bg1, shape = ui.rounded(dpi(6)), widget = wibox.container.background,
+            },
+            pw.err and { markup = string.format('<span foreground="%s">%s</span>', P.red,
+                  gears.string.xml_escape(pw.err)), wrap = "word", widget = wibox.widget.textbox } or nil,
+            { markup = string.format('<span foreground="%s" size="small">↵ unlock · Esc cancel</span>', P.dim),
+              halign = "center", widget = wibox.widget.textbox },
+            spacing = dpi(8),
+            layout  = wibox.layout.fixed.vertical,
+        },
+        margins = dpi(12),
+        widget  = wibox.container.margin,
+    }
+end
+
+local function pw_close()
+    pw.text, pw.err, pw.busy = "", nil, false
+    if pw.grabber then pw.grabber:stop(); pw.grabber = nil end
+    if pw.popup then pw.popup.visible = false end
+end
+
+local function pw_submit()
+    if pw.busy or pw.text == "" then return end
+    local f = pw.f
+    local key = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/somewm-unlock-" .. tostring(GLib.get_monotonic_time())
+    os.execute("umask 077; : > '" .. key .. "'")   -- create 0600 first, then write
+    local fh = io.open(key, "w")
+    if not fh then pw.err = "Couldn't create the key file"; return pw_render() end
+    fh:write(pw.text)
+    fh:close()
+    pw.text, pw.busy, pw.err = "", true, nil
+    pw_render()
+    awful.spawn.easy_async({ "sh", "-c",
+        'udisksctl unlock --no-user-interaction -b "$1" --key-file "$2"; rc=$?; rm -f "$2"; exit $rc',
+        "sh", f.dev, key }, function(out, err, _, code)
+        pw.busy = false
+        if code == 0 then
+            pw_close()
+            M.refresh()   -- the cleartext device appears → automount mounts it
+        else
+            local msg = ((err or "") ~= "" and err or out or ""):gsub("%s+$", "")
+            pw.err = (msg:find("not permitted") or msg:find("passphrase") or msg:find("No key available"))
+                and "Wrong passphrase, try again." or msg
+            if pw.popup and pw.popup.visible then pw_render() end
+        end
+    end)
+end
+
+local function unlock(f)
+    if not pw.popup then
+        pw.popup = awful.popup {
+            widget = wibox.widget.textbox(), ontop = true, visible = false,
+            minimum_width = dpi(340), maximum_width = dpi(340),
+            bg = beautiful.bg_normal, border_width = dpi(2), border_color = P.accent,
+            shape = ui.rounded(dpi(8)),
+        }
+        ui.on_accent(function(col) if pw.popup then pw.popup.border_color = col end end)
+        pcall(function() require("mousewarp").attach(pw.popup) end)
+    end
+    pw_close()
+    pw.f = f
+    pw_render()
+    -- fixed spot like the pickers: centred, 12% down the focused screen
+    local s = awful.screen.focused()
+    local wa, bw = s.workarea, pw.popup.border_width or 0
+    pw.popup.screen = s
+    pw.popup.x = wa.x + math.floor((wa.width - dpi(340) - 2 * bw) / 2)
+    pw.popup.y = wa.y + math.floor(wa.height * 0.12)
+    pw.popup.visible = true
+    pw.grabber = awful.keygrabber {
+        autostart = true,
+        keypressed_callback = function(_, mods, key) M._pw_key(mods, key) end,
+        stop_callback = function() if pw.popup then pw.popup.visible = false end end,
+    }
+end
+
+-- passphrase box keys (separate so tests can drive it: headless input never
+-- reaches keygrabbers)
+function M._pw_key(mods, key)
+    local ctrl = false
+    for _, m in ipairs(mods) do if m == "Control" then ctrl = true end end
+    if key == "Escape" then return pw_close() end
+    if key == "Return" or key == "KP_Enter" then return pw_submit() end
+    if pw.busy then return end
+    if key == "BackSpace" then
+        local n = GLib.utf8_strlen(pw.text, -1)
+        pw.text = (ctrl or n <= 1) and "" or GLib.utf8_substring(pw.text, 0, n - 1)
+    elseif ctrl and require("kbfix").latin(key) == "u" then
+        pw.text = ""
+    elseif not ctrl and key == "space" then
+        pw.text = pw.text .. " "
+    elseif not ctrl and GLib.utf8_validate(key, -1) and GLib.utf8_strlen(key, -1) == 1 then
+        pw.text = pw.text .. key
+    else
+        return
+    end
+    pw.err = nil
+    pw_render()
+end
+M._unlock = unlock   -- test hook
+M._pw = pw
+
+-- ------------------------------------------------------------------ automount
+local SEEN = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/somewm-drives-seen"
+
+local function load_seen()
+    local t, f = {}, io.open(SEEN, "r")
+    if f then
+        for line in f:lines() do t[line] = true end
+        f:close()
+    end
+    return t
+end
+
+local function save_seen(fs)
+    local f = io.open(SEEN, "w")
+    if not f then return end
+    for _, x in ipairs(fs) do f:write(x.dev, "\n") end
+    f:close()
+end
+
+local function mounted_notify(f, mnt)
+    local n = naughty.notification {
+        title = name_of(f) .. " mounted", text = mnt or "", timeout = 6,
+        actions = { naughty.action { name = "Open" } },
+    }
+    local function go() open({ dev = f.dev, mount = mnt }) end
+    n.actions[1]:connect_signal("invoked", go)
+    pcall(function() require("barwidgets").set_open_handler(n, go) end)   -- banner/list click
+end
+
+automount = function(fs)
+    local seen = load_seen()
+    for _, f in ipairs(fs) do
+        if cfg.automount and not seen[f.dev] and not f.mount and not f.locked then
+            run({ "udisksctl", "mount", "--no-user-interaction", "-b", f.dev }, function(ok, msg)
+                if ok then
+                    -- "Mounted /dev/sdb1 at /run/media/user/LABEL"
+                    mounted_notify(f, msg:match(" at (.+)$"))
+                else
+                    notify("Couldn't mount " .. name_of(f), msg, "critical")
+                end
+                M.refresh()
+            end)
+        end
+    end
+    save_seen(fs)   -- present now = seen; removed devices drop out (re-plug = new)
+end
+
 -- ------------------------------------------------------------------ dropdown
 local ROW_W = dpi(300)
 
 local function row(f)
     local title = string.format('<span foreground="%s">%s</span>', P.fg, gears.string.xml_escape(name_of(f)))
-    local sub = f.mount and string.format("%s · %s", f.size, f.mount)
+    local sub = f.locked and string.format("%s · encrypted, click to unlock", f.size)
+        or f.mount and string.format("%s · %s", f.size, f.mount)
         or string.format("%s · not mounted, click to mount", f.size)
     local text = wibox.widget {
         { markup = title, ellipsize = "end", widget = wibox.widget.textbox },
@@ -162,7 +353,7 @@ local function row(f)
     }
     local left = wibox.widget {
         {
-            { image = icon("drive", f.mount and P.fg or P.dim), resize = true,
+            { image = f.locked and icon("lock", P.dim) or icon("drive", f.mount and P.fg or P.dim), resize = true,
               forced_width = dpi(18), forced_height = dpi(18), widget = wibox.widget.imagebox },
             valign = "center", widget = wibox.container.place,
         },
@@ -200,7 +391,10 @@ local function row(f)
     box:connect_signal("mouse::enter", function() box.bg = P.bg1 end)
     box:connect_signal("mouse::leave", function() box.bg = nil end)
     -- the ⏏ button handles its own click; the rest of the row opens/mounts
-    left:buttons(awful.button({}, 1, function() popup.visible = false; open(f) end))
+    left:buttons(awful.button({}, 1, function()
+        popup.visible = false
+        if f.locked then unlock(f) else open(f) end
+    end))
     return box
 end
 
@@ -259,7 +453,7 @@ function M.widget(wrap)
         timer_function = function()
             local t = {}
             for _, f in ipairs(state.fs) do
-                t[#t + 1] = name_of(f) .. (f.mount and (" — " .. f.mount) or " — not mounted")
+                t[#t + 1] = name_of(f) .. (f.locked and " — locked" or f.mount and (" — " .. f.mount) or " — not mounted")
             end
             return #t > 0 and table.concat(t, "\n") or "No removable devices"
         end,
