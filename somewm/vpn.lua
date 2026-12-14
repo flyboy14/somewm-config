@@ -214,12 +214,13 @@ function M._tooltip(w)
     awful.tooltip {
         objects = { w },
         timer_function = function()
-            local lines = {}
+            -- only the active VPN, not the full list of connections
+            local active = {}
             for _, c in ipairs(state.conns) do
-                lines[#lines + 1] = string.format("%s %s%s", c.active and "●" or "○", c.name,
-                    c.active and c.device ~= "" and ("  (" .. c.device .. ")") or "")
+                if c.active then active[#active + 1] = c.name end
             end
-            lines[#lines + 1] = ""
+            local lines = {}
+            lines[#lines + 1] = "VPN        " .. (#active > 0 and table.concat(active, ", ") or "off")
             lines[#lines + 1] = "Public IP  " .. (state.ip or "unknown")
             if state.city or state.country then
                 lines[#lines + 1] = "Location   " .. (state.city or "?") .. ", " .. (state.country or "?")
