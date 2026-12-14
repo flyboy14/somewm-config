@@ -49,6 +49,11 @@ end
 -- padding, so with 16px icons the highlight is 22x20. The tray must sit in a
 -- 20px-tall slot (margin 3 top/bottom on a 26px bar).
 function M.hoverable(tray)
+    -- wibox.widget.systray is a singleton and rc.lua calls this once per
+    -- screen: wrapping it again would nest a second hover box around every
+    -- icon (24px tray -> 30px right-hand row, text centred 2px low).
+    if rawget(tray, "_traystyle_hoverable") then return tray end
+    rawset(tray, "_traystyle_hoverable", true)
     local ui, wibox = require("ui"), require("wibox")
     local wrap = setmetatable({}, { __mode = "k" })   -- icon -> its wrapper
     local function wrapped(w)

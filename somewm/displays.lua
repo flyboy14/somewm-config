@@ -289,7 +289,7 @@ local function restore_output(o)
     local s = store.outputs[ident(o)]
     if not (s and o.enabled) then return end
     if s.mode and not same_mode(cur_mode(o), s.mode) then pcall(function() o.mode = s.mode end) end
-    if s.scale and math.abs((get(o, "scale") or 1) - s.scale) > 0.001 then pcall(function() o.scale = s.scale end) end
+    if s.scale and math.abs((get(o, "scale") or 1) - s.scale) > 0.01 then pcall(function() o.scale = s.scale end) end
     if s.transform and get(o, "transform") ~= s.transform then pcall(function() o.transform = s.transform end) end
 end
 
@@ -661,7 +661,7 @@ local function output_card(o, n_enabled)
         local sc = {}
         local cur_s = get(o, "scale") or 1
         for _, s in ipairs(cfg.scales) do
-            sc[#sc + 1] = chip(string.format("%d%%", math.floor(s * 100 + 0.5)), math.abs(s - cur_s) < 0.001,
+            sc[#sc + 1] = chip(string.format("%d%%", math.floor(s * 100 + 0.5)), math.abs(s - cur_s) < 0.01,
                 function() M.set_scale(o, s) end)
         end
         col[#col + 1] = line("Scale", chip_rows(sc, 6))
