@@ -76,8 +76,7 @@ end
 local function icon_color()
     -- Charging: no special colour, the bolt inside says it all.
     if state.status == "Discharging" then
-        if state.pct <= LOW then return C.crit end
-        if state.pct <= 20 then return C.warn end
+        if state.pct <= 20 then return C.crit end   -- red from 20% down (no yellow stage)
     end
     return C.fg
 end
