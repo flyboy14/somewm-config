@@ -339,6 +339,7 @@ local menu_items = {
 -- Power: suspend/hibernate lock first (swayidle before-sleep → somewm-client lock)
 local power_items = {
    { "lock",      function() awesome.lock() end },
+   { "logout",    function() awesome.quit() end },   -- ends somewm-session → back to GDM
    { "sleep",     function() awful.spawn({ "systemctl", "suspend" }) end },
    { "hibernate", function() awful.spawn({ "systemctl", "hibernate" }) end },
    { "reboot",    function() awful.spawn({ "systemctl", "reboot" }) end },
