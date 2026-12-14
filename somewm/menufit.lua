@@ -23,6 +23,16 @@ local orig_new = amenu.new
 amenu.new = function(...)
     local m = orig_new(...)
     track(m)
+    -- the compositor reports a menu's geometry a frame late, so remember where
+    -- the root was asked to open (children record theirs in next_to below)
+    local orig_show = m.show
+    m.show = function(self, args)
+        if not self.parent then
+            local c = (args and args.coords) or mouse.coords()
+            self._fit_pos = { x = c.x, y = c.y }
+        end
+        return orig_show(self, args)
+    end
     -- items added later (menu:add) need mapping too
     local orig_add = m.add
     m.add = function(self, ...)
@@ -42,14 +52,24 @@ attachment.next_to = function(w, target, positions, anchors, ...)
         local B = 2 * (t.border_width or 0)
         local cw = t.width + B
         local ch = #child.items * t.height + B
-        local px, py = parent.x or 0, parent.y or 0
+        local pos = parent._fit_pos or parent
+        local px, py = pos.x or 0, pos.y or 0
         local pw = parent.width or (parent.theme.width + B)
         local wa = (parent.wibox.screen or mouse.screen).workarea
         local item_top = py + (info.index - 1) * parent.theme.height
-        local side = "right"
-        if px + pw + cw > wa.x + wa.width and px - cw >= wa.x then side = "left" end
+        -- keep cascading the way the parent went; switch only when out of room
+        local fits_r = px + pw + cw <= wa.x + wa.width
+        local fits_l = px - cw >= wa.x
+        local side = parent._fit_side or "right"
+        if side == "right" and not fits_r and fits_l then side = "left"
+        elseif side == "left" and not fits_l then side = "right" end
+        child._fit_side = side
         local anchor = "front"
         if item_top + ch > wa.y + wa.height then anchor = "back" end
+        child._fit_pos = {
+            x = side == "right" and px + pw or px - cw,
+            y = anchor == "front" and item_top or item_top + parent.theme.height - ch,
+        }
         return orig_next_to(w, target, { side }, { anchor }, ...)
     end
     return orig_next_to(w, target, positions, anchors, ...)
