@@ -1,0 +1,1512 @@
+-- somewmrc.lua - Default configuration for somewm (AwesomeWM on Wayland)
+--
+-- Copy this file to ~/.config/somewm/rc.lua and customize it.
+-- Press Mod4+F1 to see all keybindings.
+--
+-- Coming from AwesomeWM on X11? See docs/reference/deviations for the Wayland
+-- differences (no xprop/xdotool/picom, xkb is compositor-side, etc.). The
+-- public Lua API is preserved; X11-specific tooling is what changes.
+
+local gears = require("gears")
+local awful = require("awful")
+-- Bind letter/punctuation hotkeys by keycode so they also work in the ru
+-- layout. Must run before any awful.key is created (kbfix.lua).
+require("kbfix").install()
+require("escclose").install()   -- Esc closes all open popups/menus/tooltips
+require("awful.autofocus")
+local wibox = require("wibox")
+local beautiful = require("beautiful")
+local dpi = beautiful.xresources.apply_dpi
+local naughty = require("naughty")
+local ruled = require("ruled")
+local hotkeys_popup = require("awful.hotkeys_popup")
+
+-- Error handling
+naughty.connect_signal("request::display_error", function(message, startup)
+    naughty.notification {
+        urgency = "critical",
+        title   = "Oops, an error happened"..(startup and " during startup!" or "!"),
+        message = message
+    }
+end)
+
+-- Show notification if the config pre-scan found X11-specific patterns.
+-- The scan matches words anywhere, even app ids in the floating list (Qt/GTK
+-- theme tools), which it only rates as info ("... works"), so those don't get
+-- the popup; `somewm --check` still lists them.
+if awesome.x11_fallback_info
+    and not tostring(awesome.x11_fallback_info.pattern or ""):find("theme tool", 1, true) then
+    gears.timer.delayed_call(function()
+        local info = awesome.x11_fallback_info
+        local msg = string.format(
+            "Your config contains X11-specific code that won't work on Wayland. " ..
+            "It was loaded anyway; the code below will not do anything.\n\n" ..
+            "File: %s:%d\n" ..
+            "Pattern: %s\n" ..
+            "Code: %s\n\n" ..
+            "Suggestion: %s\n\n" ..
+            "Run `somewm --check` on your config for the full list.",
+            info.config_path or "unknown",
+            info.line_number or 0,
+            info.pattern or "unknown",
+            info.line_content or "",
+            info.suggestion or "See somewm migration guide"
+        )
+        naughty.notification {
+            urgency = "critical",
+            title   = "Config contains X11 patterns",
+            message = msg,
+            timeout = 0
+        }
+    end)
+end
+
+-- Theme: persisted in ~/.config/somewm/theme, defaults to gruvbox
+local theme_file = (os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config") .. "/somewm/theme"
+local theme_name = "gruvbox"
+do
+    local f = io.open(theme_file, "r")
+    if f then
+        local name = f:read("*l")
+        if name and name ~= "" then theme_name = name end
+        f:close()
+    end
+end
+
+-- Simple theme switcher that writes the selected theme to a file and restarts somewm.
+local function switch_theme(name)
+    local dir = (os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config") .. "/somewm"
+    os.execute("mkdir -p " .. dir)
+    local f = io.open(theme_file, "w")
+    if f then
+        f:write(name .. "\n")
+        f:close()
+    end
+    awesome.restart()
+end
+
+beautiful.init(gears.filesystem.get_themes_dir() .. theme_name .. "/theme.lua")
+-- Base background = Worker file manager's (palette 0, #1f1f1f): every theme
+-- colour equal to the theme's bg_normal (incl. "<bg>00"-style alpha variants)
+-- is swapped, so wibar/tasklist/notifications/popups all follow.
+do
+    local BASE_BG = "#1f1f1f"
+    local th = beautiful.get()
+    local old = (th.bg_normal or ""):lower():sub(1, 7)
+    if old:match("^#%x%x%x%x%x%x$") and old ~= BASE_BG then
+        for k, v in pairs(th) do
+            if type(v) == "string" and v:lower():sub(1, 7) == old then
+                th[k] = BASE_BG .. v:sub(8)
+            end
+        end
+    end
+end
+-- Hover tooltips attach below the hovered leaf widget (text/icon inside the
+-- 26px bar), so with no gap they overlap the bar edge. Must be set before any
+-- awful.tooltip is created (read at construction).
+beautiful.tooltip_gaps = dpi(10)
+-- Urgent workspaces/tabs: dark red tint + red text instead of the theme's
+-- solid bright red (notifications keep beautiful.bg_urgent).
+beautiful.taglist_bg_urgent  = "#562f2b"   -- ~22% #fb4934 over #282828
+beautiful.taglist_fg_urgent  = "#fb4934"
+beautiful.tasklist_bg_urgent = "#562f2b"
+beautiful.tasklist_fg_urgent = "#fb4934"
+beautiful.bg_systray = "#00000000"   -- tray follows the bar's (dynamic) background, barfade.lua
+require("traystyle").setup { spacing = beautiful.xresources.apply_dpi(13) }  -- tray icon spacing (was 9) + desaturation
+-- Maximized (and fullscreen) windows are borderless: somewm's default. The
+-- border isn't recomputed when maximized changes, so ask for it explicitly.
+client.connect_signal("property::maximized", function(c)
+    c:emit_signal("request::border", "maximized", {})
+end)
+
+-- A lone window on the screen (only one visible, non-minimized) is
+-- borderless too, like a maximized one. Runs after the stock border handler.
+do
+    local function visible_on(s)
+        local n, list = 0, {}
+        for _, c in ipairs(s.clients) do
+            if not c.minimized then n = n + 1; list[n] = c end
+        end
+        return list
+    end
+    client.connect_signal("request::border", function(c)
+        -- _border_width (not border_width): setting the public property marks it
+        -- user-chosen and the stock handler would never restore it.
+        if c.valid and c.screen and c:isvisible() and #visible_on(c.screen) == 1 then
+            c._border_width = 0
+        end
+    end)
+    local pending = false
+    local function refresh()
+        if pending then return end
+        pending = true
+        gears.timer.delayed_call(function()
+            pending = false
+            for _, c in ipairs(client.get()) do
+                if c.valid then c:emit_signal("request::border", "solo", {}) end
+            end
+        end)
+    end
+    for _, sig in ipairs { "request::manage", "request::unmanage", "property::minimized",
+        "tagged", "untagged", "property::screen", "property::sticky" } do
+        client.connect_signal(sig, refresh)
+    end
+    tag.connect_signal("property::selected", refresh)
+end
+
+-- Setup the menu/launcher with an "s" instead of AwesomeWM's "a".
+-- Same blocky style as beautiful.theme_assets.gen_awesome_name (the "s" letter
+-- is letter 3 in the "awesome" wordmark): a square filled with `fg`, with two
+-- thin horizontal cuts in `bg` at y=1/3 (right two-thirds) and y=2/3 (left
+-- two-thirds).
+do
+    local cairo = require("lgi").cairo
+    local size = beautiful.menu_height
+    local fg   = beautiful.wallpaper_logo_color or beautiful.fg_focus
+    local bg   = beautiful.wibar_bg or beautiful.bg_normal
+
+    local img = cairo.ImageSurface(cairo.Format.ARGB32, size, size)
+    local cr  = cairo.Context(img)
+    cr:set_line_width(size / 18)
+
+    cr:set_source(gears.color(fg))
+    cr:rectangle(0, 0, size, size)
+    cr:fill()
+
+    if bg then
+        cr:set_source(gears.color(bg))
+    else
+        cr:set_operator(cairo.Operator.CLEAR)
+    end
+    cr:move_to(size/3, size/3); cr:rel_line_to(size*2/3, 0); cr:stroke()
+    cr:move_to(0, size*2/3);    cr:rel_line_to(size*2/3, 0); cr:stroke()
+    cr:set_operator(cairo.Operator.OVER)
+
+    beautiful.awesome_icon = img
+end
+
+-- Tighter gaps than the theme default (8px) and no border flicker on single windows.
+beautiful.useless_gap = dpi(4)
+beautiful.gap_single_client = false
+
+-- GNOME workspaces + auto-move-windows
+workspaces = require("workspaces")
+require("kblayout").setup()   -- per-app keyboard layout (kblayout.lua)
+require("remotedesktop").setup { pointer_scale = 1.3 }   -- GSConnect phone control; raise for a faster pointer
+local gsc = require("gsconnect")   -- GSConnect autostart + phone widget (gsconnect.lua)
+gsc.setup()
+local dim = require("dim")      -- dim unfocused windows (dim.lua)
+dim.setup { darken = 0.30 }   -- black overlay alpha on unfocused windows
+awful.keyboard.append_global_keybindings({
+    awful.key({ "Mod4", "Shift" }, "d", function()   -- modkey is defined further down
+        local on = dim.toggle()
+        naughty.notification { title = "Inactive dimming", text = on and "on" or "off", timeout = 1.5 }
+    end, { description = "toggle inactive window dimming", group = "client" }),
+})
+workspaces.setup()
+
+-- Lockscreen (must be after beautiful.init)
+require("lockscreen").init()
+
+-- Defaults
+-- Change these to your preferred terminal and editor, or use xdg-terminal and xdg-editor if available.
+local terminal = "tilix"
+local editor = os.getenv("EDITOR") or "nano"
+local editor_cmd = terminal .. " -e " .. editor
+local modkey = "Mod4"
+require("awful.completion").default_shell = "bash"   -- run-prompt completion
+require("keyrepeat").setup()   -- held keys repeat inside the run prompt
+require("bartext").setup()     -- centre top-bar text with the icons (see s.mywibox._text_lift)
+require("kbdlight").setup()    -- OSD when Fn+Space changes the keyboard backlight
+
+-- Bar widgets: CPU/RAM/disk metrics + notification center (barwidgets.lua)
+local barwidgets = require("barwidgets")
+local vpn = require("vpn")   -- VPN switcher + public IP (vpn.lua)
+local netw = require("netwidgets")   -- Wi-Fi + Bluetooth icons by the tray
+local battery = require("battery")    -- battery icon + low-battery warnings
+netw.setup { terminal = terminal }
+local volume = require("volume")   -- volume icon + device menu (volume.lua)
+volume.setup { mixer = "pwvucontrol" }
+local clipboard = require("clipboard")   -- cliphist history + Alt+F3 picker (clipboard.lua)
+clipboard.setup()
+barwidgets.setup { terminal = terminal }
+-- Weather in the clock panel; pin a place with { lat = .., lon = .., name = ".." }
+require("weather").setup {}
+-- Claude assistant: bar icon (status), quick-ask popup, session jumper (claude.lua)
+local claude = require("claude")
+claude.setup { terminal = terminal, cwd = os.getenv("HOME") .. "/claude" }
+
+-- ============================================================
+-- User customization (uncomment to enable)
+-- ============================================================
+
+-- Keyboard: same as GNOME input-sources/xkb-options (Alt+Shift or Mod4+space toggles).
+awful.input.xkb_layout  = "us,ru"
+awful.input.xkb_options = "lv3:ralt_switch,grp:alt_shift_toggle"
+awful.input.keyboard_repeat_delay = 500   -- GNOME delay
+awful.input.keyboard_repeat_rate  = 40    -- was 33 (GNOME 30ms); 40/s = 25ms
+
+-- Touchpad: GNOME peripherals.touchpad
+awful.input.tap_to_click          = 1
+awful.input.natural_scrolling     = 0
+awful.input.disable_while_typing  = 0
+awful.input.click_method          = "clickfinger"
+awful.input.accel_speed           = 0.37
+
+-- Autostart. awesome.restart() is an in-process reload, so anything spawned
+-- here runs again on every reload unless guarded: tray-only apps have no
+-- client window, which defeats spawn.once, hence the pgrep guards.
+local function spawn_unless_running(name, cmd)
+    awful.spawn.with_shell("pgrep -x " .. name .. " >/dev/null || exec " .. cmd)
+end
+spawn_unless_running("1password", "/opt/1Password/1password --silent")
+spawn_unless_running("slack", "/usr/bin/slack --gtk-version=3 -s")
+-- polkit agent: admin password prompts (pkexec, disks, 1Password system unlock)
+local polkit_agent = "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
+if gears.filesystem.file_executable(polkit_agent) then
+    spawn_unless_running("polkit-gnome-au", polkit_agent)   -- comm is cut to 15 chars
+end
+
+-- Locking: lock before suspend/hibernate (lid close; swayidle holds a logind
+-- delay lock until the lock is up), lock after 10 min idle, screen off at 11.
+-- Video/meeting apps that inhibit idle (mpv, browsers) pause the timers.
+spawn_unless_running("swayidle", "swayidle -w before-sleep 'somewm-client lock'")
+awesome.set_idle_timeout("auto-lock", 600, function() awesome.lock() end)
+awesome.set_idle_timeout("screen-off", 660, function() awesome.dpms_off() end)
+require("cursorhide").setup()   -- hide the mouse cursor after 10s without motion
+-- Mod4+Shift+i: pause auto-lock / screen-off (presenting, reading)
+awful.keyboard.append_global_keybindings({ awful.key {
+    modifiers = { modkey, "Shift" }, key = "i",
+    on_press = function()
+        awesome.idle_inhibit = not awesome.idle_inhibit
+        naughty.notification { title = "Auto-lock",
+            text = awesome.idle_inhibit and "Paused (Mod4+Shift+i to resume)" or "Resumed", timeout = 2 }
+    end,
+    description = "pause/resume auto-lock", group = "somewm",
+} })
+
+-- Menu
+local theme_menu = {
+    { "gruvbox",    function() switch_theme("gruvbox") end },
+    { "catppuccin", function() switch_theme("catppuccin") end },
+    { "nord",       function() switch_theme("nord") end },
+}
+
+local menu_items = {
+   { "hotkeys", function() hotkeys_popup.show_help(nil, awful.screen.focused()) end },
+   { "terminal", function() awful.spawn(terminal) end },
+   { "theme", theme_menu },
+   { "edit config", editor_cmd .. " " .. awesome.conffile },
+   { "restart", awesome.restart },
+   { "quit", function() awesome.quit() end },
+}
+
+-- Power: suspend/hibernate lock first (swayidle before-sleep → somewm-client lock)
+local power_items = {
+   { "lock",      function() awesome.lock() end },
+   { "sleep",     function() awful.spawn({ "systemctl", "suspend" }) end },
+   { "hibernate", function() awful.spawn({ "systemctl", "hibernate" }) end },
+   { "reboot",    function() awful.spawn({ "systemctl", "reboot" }) end },
+   { "shutdown",  function() awful.spawn({ "systemctl", "poweroff" }) end },
+}
+
+local wallpaper = require("wallpaper")   -- selector: desktop right-click → wallpaper
+mymainmenu = awful.menu({ items = { { "somewm", menu_items, beautiful.awesome_icon },
+                                    { "wallpaper", wallpaper.menu_items() },
+                                    { "open terminal", terminal },
+                                    { "power", power_items },
+                                  }
+                        })
+
+
+-- Layouts
+-- Signal-driven layout registration. Fires once at startup; config code appends
+-- to the layouts list so multiple chunks (defaults + user additions) can compose.
+tag.connect_signal("request::default_layouts", function()
+    awful.layout.append_default_layouts({
+        awful.layout.suit.tile,
+        awful.layout.suit.max,
+        awful.layout.suit.fair,
+        awful.layout.suit.tile.bottom,
+        awful.layout.suit.spiral.dwindle,
+        awful.layout.suit.floating,
+    })
+end)
+
+-- Wallpaper
+screen.connect_signal("request::wallpaper", function(s)
+    if wallpaper.apply(s) then return end
+    local colors = beautiful.wallpaper_colors
+    if colors then
+        local logo_size = dpi(200)
+        local logo_color = beautiful.wallpaper_logo_color
+        local logo_path = gears.filesystem.get_themes_dir() .. "../icons/somewm-logo.svg"
+
+        -- Recolor logo to match theme
+        local logo_widget = nil
+        if logo_color then
+            local logo_image = gears.color.recolor_image(logo_path, logo_color)
+            logo_widget = {
+                {
+                    image         = logo_image,
+                    forced_height = logo_size,
+                    forced_width  = logo_size,
+                    widget        = wibox.widget.imagebox,
+                },
+                valign = "center",
+                halign = "center",
+                widget = wibox.container.place,
+            }
+        end
+
+        awful.wallpaper {
+            screen = s,
+            bg     = {
+                type  = "linear",
+                from  = { 0, 0 },
+                to    = { s.geometry.width, s.geometry.height },
+                stops = { { 0, colors[1] }, { 1, colors[2] } },
+            },
+            widget = logo_widget,
+        }
+    elseif beautiful.wallpaper then
+        awful.wallpaper {
+            screen = s,
+            widget = {
+                {
+                    image     = beautiful.wallpaper,
+                    upscale   = true,
+                    downscale = true,
+                    widget    = wibox.widget.imagebox,
+                },
+                valign = "center",
+                halign = "center",
+                widget = wibox.container.place,
+            }
+        }
+    else
+        awful.wallpaper { screen = s, bg = beautiful.bg_normal or "#222222" }
+    end
+end)
+
+-- Tag persistence across monitor hotplug
+-- The save handler lives in awful.permissions.tag_screen and stores tag
+-- metadata into awful.permissions.saved_tags keyed by connector name.
+-- To disable or replace it:
+--   tag.disconnect_signal("request::screen", awful.permissions.tag_screen)
+
+-- Wibar
+
+-- Clock + GNOME-style notification/calendar panel lives in barwidgets.lua
+-- (barwidgets.clock(s) inside the wibar below).
+
+-- Keyboard layout indicator (EN/RU), next to wifi/bt. Click switches layout.
+local mykbdlayout
+do
+    local names = { us = "EN", ru = "RU" }
+    local text = wibox.widget { widget = wibox.widget.textbox, halign = "center" }
+    local function groups()
+        local out = {}
+        -- "pc+us+ru:2+..." -> { "us", "ru" }
+        for part in (awesome.xkb_get_group_names() or ""):gmatch("[^+]+") do
+            local name = part:match("^(%a%a%a?)[%(:]?") 
+            if name and name ~= "pc" and not part:find("_") and not part:find("lv3") then
+                out[#out + 1] = name
+            end
+        end
+        return out
+    end
+    local function update()
+        local g = groups()
+        local cur = g[(awesome.xkb_get_layout_group() or 0) + 1] or "?"
+        text:set_markup("<b>" .. (names[cur] or cur:upper()) .. "</b>")
+    end
+    mykbdlayout = wibox.widget {
+        { text, left = dpi(7), right = dpi(7), widget = wibox.container.margin },
+        bg     = beautiful.bg_focus,
+        shape  = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(4)) end,
+        widget = wibox.container.background,
+    }
+    local function wrapped()
+        return wibox.widget { mykbdlayout, top = dpi(3), bottom = dpi(3), widget = wibox.container.margin }
+    end
+    mykbdlayout:buttons {
+        awful.button({}, 1, function()
+            local n = math.max(#groups(), 1)
+            awesome.xkb_set_layout_group(((awesome.xkb_get_layout_group() or 0) + 1) % n)
+        end),
+    }
+    awesome.connect_signal("xkb::group_changed", update)
+    awesome.connect_signal("xkb::map_changed", update)
+    update()
+    mykbdlayout = wrapped()
+end
+
+-- Fires once per screen at startup AND on monitor hotplug. Restore saved tags
+-- if this connector was previously seen; otherwise create the default set.
+screen.connect_signal("request::desktop_decoration", function(s)
+    -- Restore saved tags if this output was previously removed
+    local output_name = s.output and s.output.name
+    local restore = output_name and awful.permissions.saved_tags[output_name]
+    if restore then
+        awful.permissions.saved_tags[output_name] = nil
+        local client_tags = {}
+        for _, td in ipairs(restore) do
+            local t = awful.tag.add(td.name, {
+                screen = s,
+                layout = td.layout,
+                master_width_factor = td.master_width_factor,
+                master_count = td.master_count,
+                gap = td.gap,
+                selected = td.selected,
+            })
+            for _, c in ipairs(td.clients) do
+                if c.valid then
+                    if not client_tags[c] then
+                        client_tags[c] = {}
+                    end
+                    table.insert(client_tags[c], t)
+                end
+            end
+        end
+        for c, tags in pairs(client_tags) do
+            c:move_to_screen(s)
+            c:tags(tags)
+        end
+    else
+        workspaces.create_tags(s, awful.layout.layouts[1])
+    end
+
+    -- Alt+F2 run prompt: Tab = complete (cycles), Up/Down = history,
+    -- Ctrl+R = history search; history in ~/.cache/somewm/history.
+    -- Completion must use bash: somewm wraps io.popen in `sh -c "<cmd>"`
+    -- (double quotes), so the zsh completer's $vars get expanded by the
+    -- outer sh and it returns nothing. bash's `compgen` survives the wrapper.
+    -- Ctrl+V pastes the CLIPBOARD (built-in Shift+Insert pastes PRIMARY).
+    -- Hooks can only replace the whole command, so text is appended at the
+    -- end; newlines become spaces. Cyrillic_em = "v" key under the ru layout.
+    -- Reads the newest cliphist entry (fed by clipboard.lua's wl-paste
+    -- watchers): a synchronous wl-paste from inside the compositor deadlocks
+    -- (it waits on the compositor we are blocking) until popen's 3s timeout.
+    local function prompt_paste(cmd)
+        local f = io.popen("cliphist list 2>/dev/null | head -n1 | grep -vF '[[ binary data' | cliphist decode 2>/dev/null")
+        local clip = f and f:read("*a") or ""
+        if f then f:close() end
+        clip = clip:gsub("[\r\n]+", " ")
+        return cmd .. clip, false  -- false = keep the prompt open
+    end
+    s.mypromptbox = awful.widget.prompt {
+        prompt      = "> ",
+        history_max = 200,
+        hooks = {
+            { { "Control" }, "v",           prompt_paste },
+            { { "Control" }, "Cyrillic_em", prompt_paste },
+        },
+    }
+
+    s.mylayoutbox = awful.widget.layoutbox {
+        screen  = s,
+        buttons = {
+            awful.button({ }, 1, function () awful.layout.inc( 1) end),
+            awful.button({ }, 3, function () awful.layout.inc(-1) end),
+            awful.button({ }, 4, function () awful.layout.inc(-1) end),
+            awful.button({ }, 5, function () awful.layout.inc( 1) end),
+        }
+    }
+
+    s.mytaglist = awful.widget.taglist {
+        screen  = s,
+        filter  = awful.widget.taglist.filter.noempty, -- space-bar: hide empty workspaces
+        buttons = {
+            awful.button({ }, 1, function(t) t:view_only() end),
+            awful.button({ modkey }, 1, function(t)
+                                            workspaces.move(client.focus, t)
+                                        end),
+            awful.button({ }, 3, awful.tag.viewtoggle),
+            awful.button({ modkey }, 3, function(t)
+                                            if client.focus then
+                                                client.focus:toggle_tag(t)
+                                            end
+                                        end),
+            awful.button({ }, 4, function(t) awful.tag.viewprev(t.screen) end),
+            awful.button({ }, 5, function(t) awful.tag.viewnext(t.screen) end),
+        },
+        -- Selected workspace = underline (no bg change). The underline bar's
+        -- colour is toggled per tag; bg_focus is cleared via style.
+        style = { bg_focus = "#00000000" },
+        widget_template = {
+            {
+                {
+                    {
+                        { id = "icon_role", widget = wibox.widget.imagebox },
+                        { id = "text_role", widget = wibox.widget.textbox },
+                        layout = wibox.layout.fixed.horizontal,
+                    },
+                    left   = dpi(6),
+                    right  = dpi(6),
+                    top    = dpi(2),  -- balances the underline, keeps text centred
+                    widget = wibox.container.margin,
+                },
+                id     = "underline",  -- margin colour paints the bottom strip
+                bottom = dpi(2),
+                widget = wibox.container.margin,
+            },
+            id     = "background_role",
+            widget = wibox.container.background,
+            create_callback = function(self, t)
+                self:get_children_by_id("underline")[1].color = t.selected and require("ui").C.border or "#00000000"
+            end,
+            update_callback = function(self, t)
+                self:get_children_by_id("underline")[1].color = t.selected and require("ui").C.border or "#00000000"
+            end,
+        },
+    }
+
+    -- Tab state markers: orange P = pinned on top, blue M = maximized.
+    local function tab_marks(self, c)
+        local m = {}
+        if c.ontop then m[#m + 1] = '<span foreground="#fe8019"><b>P</b></span>' end
+        if c.maximized then m[#m + 1] = '<span foreground="#83a598"><b>M</b></span>' end
+        local tb = self:get_children_by_id("marks_role")[1]
+        tb.markup = table.concat(m, " ")
+        tb.visible = #m > 0
+    end
+
+    s.mytasklist = awful.widget.tasklist {
+        screen  = s,
+        filter  = awful.widget.tasklist.filter.currenttags,
+        buttons = {
+            awful.button({ }, 1, function (c)
+                c:activate { context = "tasklist", action = "toggle_minimization" }
+            end),
+            awful.button({ }, 3, function() awful.menu.client_list { theme = { width = 250 } } end),
+            awful.button({ }, 4, function() awful.client.focus.byidx(-1) end),
+            awful.button({ }, 5, function() awful.client.focus.byidx( 1) end),
+        },
+        layout = {
+            spacing          = dpi(4),
+            max_widget_size  = dpi(260),  -- tabs share the width, capped
+            layout           = wibox.layout.flex.horizontal,
+        },
+        -- Focused window = underline (no bg change), matching the taglist.
+        style = { bg_focus = "#00000000" },
+        widget_template = {
+            {
+            {
+                {
+                    { id = "icon_role", widget = awful.widget.clienticon },
+                    id     = "icon_margin_role",
+                    left   = dpi(6),
+                    right  = dpi(2),
+                    top    = dpi(4),
+                    bottom = dpi(4),
+                    widget = wibox.container.margin,
+                },
+                {   -- state markers: P = pinned on top, M = maximized
+                    {
+                        id      = "marks_role",
+                        visible = false,
+                        widget  = wibox.widget.textbox,
+                    },
+                    right  = dpi(4),
+                    widget = wibox.container.margin,
+                },
+                {
+                    -- A paused scroll clips the title, so a task can shrink
+                    -- below its title, which then ends in an ellipsis.
+                    {
+                        {
+                            { id = "text_role", widget = wibox.widget.textbox },
+                            id     = "title_role",
+                            widget = wibox.container.scroll.horizontal,
+                        },
+                        halign = "left",
+                        widget = wibox.container.place,
+                    },
+                    id     = "text_margin_role",
+                    right  = dpi(6),
+                    widget = wibox.container.margin,
+                },
+                layout = wibox.layout.fixed.horizontal,
+            },
+            id     = "underline",  -- focused window = same orange strip as the selected tag
+            bottom = dpi(2),
+            widget = wibox.container.margin,
+            },
+            id     = "background_role",
+            widget = wibox.container.background,
+            create_callback = function(self, c)
+                self:get_children_by_id("title_role")[1]:pause()
+                self:get_children_by_id("underline")[1].color = c.active and require("ui").C.border or "#00000000"
+                tab_marks(self, c)
+            end,
+            update_callback = function(self, c)
+                self:get_children_by_id("underline")[1].color = c.active and require("ui").C.border or "#00000000"
+                tab_marks(self, c)
+            end,
+        },
+    }
+
+    s.mywibox = awful.wibar {
+        position  = "top",
+        screen    = s,
+        height    = dpi(26),
+        widget    = {
+            layout = wibox.layout.align.horizontal,
+            expand = "none",
+            {
+                layout = wibox.layout.fixed.horizontal,
+                { widget = wibox.container.margin, left = dpi(6), s.mytaglist },
+                { widget = wibox.container.margin, left = dpi(8), s.mypromptbox },
+            },
+            {
+                {
+                    vpn.ip_widget(),
+                    barwidgets.clock(s),
+                    barwidgets.metrics(),
+                    spacing = dpi(6),
+                    layout  = wibox.layout.fixed.horizontal,
+                },
+                top    = dpi(3),
+                bottom = dpi(3),
+                widget = wibox.container.margin,
+            },
+            {
+                layout = wibox.layout.fixed.horizontal,
+                spacing = dpi(10),
+                claude.widget(),
+                {
+                    {
+                        base_size = dpi(16),
+                        widget    = wibox.widget.systray,
+                    },
+                    top = dpi(5), bottom = dpi(5), left = dpi(8), right = dpi(4),
+                    widget = wibox.container.margin,
+                },
+                {
+                    mykbdlayout,          -- right after the systray
+                    netw.wifi(),
+                    netw.bluetooth(),
+                    gsc.widget(),
+                    volume.widget(),
+                    battery.widget(),
+                    spacing = dpi(8),
+                    layout  = wibox.layout.fixed.horizontal,
+                },
+                {   -- layout icon at 16px, same as the status icons
+                    s.mylayoutbox,
+                    top = dpi(5), bottom = dpi(5), left = dpi(4), right = dpi(8),
+                    widget = wibox.container.margin,
+                },
+            },
+        }
+    }
+
+    s.mywibox._text_lift = dpi(2)   -- bartext.lua: lift text ~1px to the icons' centre
+
+    -- Bottom bar: open-app tabs for the current workspace
+    s.mytaskbar = awful.wibar {
+        position = "bottom",
+        screen   = s,
+        height   = dpi(28),
+        widget   = {
+            {
+                s.mytasklist,
+                halign = "center",          -- tabs centred in the bar
+                content_fill_vertical = true,
+                widget = wibox.container.place,
+            },
+            left = dpi(4), right = dpi(4), top = dpi(2), bottom = dpi(2),
+            widget = wibox.container.margin,
+        },
+    }
+
+    -- semi-transparent bars, solid while a window touches them (barfade.lua)
+    require("barfade").attach(s, { s.mywibox, s.mytaskbar })
+end)
+
+-- Mouse bindings
+awful.mouse.append_global_mousebindings({
+    awful.button({ }, 3, function () mymainmenu:toggle() end),
+    awful.button({ }, 4, awful.tag.viewprev),
+    awful.button({ }, 5, awful.tag.viewnext),
+})
+
+-- ============================================================
+-- Key bindings (GNOME habits + tiling). Mod4+F1 shows them all.
+-- ============================================================
+local ror = require("runorraise")
+local HOME = os.getenv("HOME")
+
+-- somewm / session
+awful.keyboard.append_global_keybindings({
+    awful.key({ modkey }, "F1", hotkeys_popup.show_help,
+        { description = "show help", group = "somewm" }),
+    awful.key({ modkey }, "w", function() mymainmenu:show() end,
+        { description = "show main menu", group = "somewm" }),
+    awful.key({ modkey, "Control" }, "r", awesome.restart,
+        { description = "reload somewm", group = "somewm" }),
+    awful.key({ modkey, "Control", "Shift" }, "q", awesome.quit,
+        { description = "quit somewm", group = "somewm" }),
+    awful.key({ modkey, "Shift" }, "Escape", function() awesome.lock() end,
+        { description = "lock screen", group = "somewm" }),
+    awful.key({ modkey, "Shift" }, "x", function()
+        awful.prompt.run {
+            prompt       = "Run Lua code: ",
+            textbox      = awful.screen.focused().mypromptbox.widget,
+            exe_callback = function(s) return assert((loadstring or load)(s))() end,
+            history_path = gears.filesystem.get_cache_dir() .. "history_eval",
+        }
+    end, { description = "lua execute prompt", group = "somewm" }),
+    awful.key({ modkey }, "x", function() barwidgets.toggle_center() end,
+        { description = "notifications + calendar (DND: right-click clock)", group = "somewm" }),
+    awful.key({ modkey }, "space", function()
+        local n = select(2, (awful.input.xkb_layout or "us"):gsub(",", ",")) + 1
+        awesome.xkb_set_layout_group(((awesome.xkb_get_layout_group() or 0) + 1) % n)
+    end, { description = "switch keyboard layout (us/ru)", group = "somewm" }),
+})
+
+-- launchers
+awful.keyboard.append_global_keybindings({
+    awful.key({ modkey }, "a", function() claude.toggle() end,
+        { description = "Claude quick ask", group = "launcher" }),
+    awful.key({ "Mod1" }, "F2", function() workspaces.note_launch(); require("rofi").drun() end,
+        { description = "app launcher", group = "launcher" }),
+    awful.key({ modkey }, "r", function()
+            workspaces.note_launch(); awful.screen.focused().mypromptbox:run()
+        end, { description = "run prompt", group = "launcher" }),
+    awful.key({ "Mod1" }, "F3", function() clipboard.toggle() end,
+        { description = "clipboard history", group = "clipboard" }),
+    awful.key({ modkey, "Shift" }, "Return", function() awful.spawn(terminal) end,
+        { description = "new terminal window", group = "launcher" }),
+})
+
+-- run-or-raise (from ~/.config/run-or-raise/shortcuts.conf)
+awful.keyboard.append_global_keybindings({
+    ror.key({ modkey }, "Return", "tilix", { "tilix" }, "tilix (jump to it)"),
+    ror.key({ modkey }, "b",     "qutebrowser",       { "qutebrowser" },  "qutebrowser"),
+    ror.key({ modkey }, "n",     "firefox",           { "firefox" },      "firefox"),
+    ror.key({ modkey }, "z",     "Telegram",          { "telegram" },     "telegram"),
+    ror.key({ modkey }, "s",     "slack",             { "slack" },        "slack"),
+    ror.key({ modkey }, "j",     "tidal-hifi --enable-features=UseOzonePlatform --ozone-platform-hint=auto",
+                                                      { "tidal-hifi" },   "tidal"),
+    ror.key({ modkey }, "v",     "twitch",            { "twitch" },       "twitch"),
+    ror.key({ modkey }, "p",     "1password",         { "1password" },    "1password"),
+    ror.key({ modkey }, "c",     "gnome-calculator",  { "calculator" },   "calculator"),
+    ror.key({ modkey }, "l",     "code-oss",          { "code-oss", "code - oss" }, "code-oss"),
+    ror.key({ modkey }, "grave", "worker",            { "worker" },       "worker"),
+    ror.key({ modkey }, "KP_2",  "google-chrome-stable --app=https://mail.google.com/mail/u/0/#inbox",
+        { "mail.google.com" }, "gmail (chrome app)"),
+})
+
+-- custom shortcuts (from GNOME custom-keybindings)
+awful.keyboard.append_global_keybindings({
+    awful.key({ modkey }, "F3", function() awful.spawn(HOME .. "/scripts/smart-translate.sh") end,
+        { description = "translate any language → RU (RU → EN)", group = "tools" }),
+    awful.key({ modkey, "Shift" }, "F3", function() awful.spawn(HOME .. "/scripts/translate.sh en ru") end,
+        { description = "translate RU→EN", group = "tools" }),
+    -- Super+F2 / Super+Shift+F2 intentionally unbound (old PT↔RU translate).
+    awful.key({ modkey }, "k", function() awful.spawn(HOME .. "/scripts/ltrans.sh") end,
+        { description = "punto switch (fix layout)", group = "tools" }),
+    awful.key({ "Control", "Mod1" }, "r", function() awful.spawn("com.github.mohelm97.screenrecorder") end,
+        { description = "screen recorder", group = "tools" }),
+    -- Screenshots: grim (+ slurp for an area), straight to the clipboard.
+    awful.key({}, "Print", function() take_screenshot("full") end,
+        { description = "full screen → clipboard", group = "screenshot" }),
+    awful.key({ "Shift" }, "Print", function() take_screenshot("area") end,
+        { description = "select area → clipboard", group = "screenshot" }),
+    awful.key({ "Control" }, "Print", function() take_screenshot("area", true) end,
+        { description = "select area → ~/Pictures/Screenshots + clipboard", group = "screenshot" }),
+    awful.key({ modkey, "Control" }, "p", function()
+        local s = awful.screenshot { interactive = true }
+        s:refresh()
+    end, { description = "native screenshot (region/window)", group = "screenshot" }),
+})
+
+-- workspaces (GNOME bindings)
+awful.keyboard.append_global_keybindings({
+    awful.key({ modkey }, "#24", function() workspaces.view_relative(-1) end,  -- #24 = q, layout-independent (works in ru)
+        { description = "workspace left", group = "workspace" }),
+    awful.key({ modkey }, "#26", function() workspaces.view_relative(1) end,   -- #26 = e
+        { description = "workspace right", group = "workspace" }),
+    awful.key({ modkey, "Shift" }, "#24", function() workspaces.move_relative(client.focus, -1) end,
+        { description = "move window to workspace left", group = "workspace" }),
+    awful.key({ modkey, "Shift" }, "#26", function() workspaces.move_relative(client.focus, 1) end,
+        { description = "move window to workspace right", group = "workspace" }),
+    -- Ctrl+Alt+Left/Right intentionally NOT bound: tilix uses them (split panes).
+    awful.key({ modkey }, "End", function()
+        local s = awful.screen.focused(); s.tags[#s.tags]:view_only()
+    end, { description = "last workspace", group = "workspace" }),
+    awful.key({ modkey, "Shift" }, "End", function()
+        local c = client.focus
+        if c then workspaces.move(c, c.screen.tags[#c.screen.tags]) end
+    end, { description = "move window to last workspace", group = "workspace" }),
+    awful.key({ modkey }, "Escape", function()
+        -- Show desktop: minimize every visible window on the focused screen's
+        -- workspace; press again (with nothing un-minimized since) to restore them.
+        local s = awful.screen.focused()
+        local shown = {}
+        for _, c in ipairs(s.clients) do
+            if not c.minimized then shown[#shown + 1] = c end
+        end
+        if #shown > 0 then
+            _G.show_desktop_saved = shown
+            for _, c in ipairs(shown) do c.minimized = true end
+        elseif _G.show_desktop_saved then
+            local saved = _G.show_desktop_saved
+            _G.show_desktop_saved = nil
+            for i = #saved, 1, -1 do
+                local c = saved[i]
+                if c.valid then c.minimized = false end
+            end
+            if saved[1] and saved[1].valid then
+                saved[1]:emit_signal("request::activate", "key.unminimize", { raise = true })
+            end
+        end
+    end, { description = "minimize all windows (toggle)", group = "workspace" }),
+    awful.key({ modkey, "Shift" }, "BackSpace", function()
+        workspaces.forget(client.focus)
+        naughty.notification { title = "Workspace memory", text = "Forgot learned workspace for this app", timeout = 2 }
+    end, { description = "forget learned workspace for app", group = "workspace" }),
+    awful.key {
+        modifiers = { modkey }, keygroup = "numrow",
+        description = "view workspace", group = "workspace",
+        on_press = function(i)
+            local t = awful.screen.focused().tags[i]
+            if t then t:view_only() end
+        end,
+    },
+    awful.key {
+        modifiers = { modkey, "Shift" }, keygroup = "numrow",
+        description = "move window to workspace", group = "workspace",
+        on_press = function(i)
+            local c = client.focus
+            if c and c.screen.tags[i] then workspaces.move(c, c.screen.tags[i]) end
+        end,
+    },
+    awful.key {
+        modifiers = { modkey, "Control" }, keygroup = "numrow",
+        description = "toggle-view workspace (merge)", group = "workspace",
+        on_press = function(i)
+            local t = awful.screen.focused().tags[i]
+            if t then awful.tag.viewtoggle(t) end
+        end,
+    },
+    awful.key {
+        modifiers = { modkey, "Control", "Shift" }, keygroup = "numrow",
+        description = "toggle window on workspace", group = "workspace",
+        on_press = function(i)
+            local c = client.focus
+            if c and c.screen.tags[i] then c:toggle_tag(c.screen.tags[i]) end
+        end,
+    },
+})
+
+-- Same set and order as the bottom tasklist (filter.currenttags).
+local function cycle_tabs(dir)
+    local s = awful.screen.focused()
+    local list = {}
+    for _, c in ipairs(client.get(s)) do
+        if c.valid and not c.skip_taskbar
+            and awful.widget.tasklist.filter.currenttags(c, s) then
+            list[#list + 1] = c
+        end
+    end
+    if #list == 0 then return end
+    local idx = 0
+    for i, c in ipairs(list) do if c == client.focus then idx = i break end end
+    local c = list[((idx - 1 + dir) % #list) + 1]
+    if idx == 0 and dir < 0 then c = list[#list] end
+    if c.minimized then c.minimized = false end
+    c:activate { raise = true, context = "tasklist" }
+end
+
+-- focus / window navigation (tiling)
+awful.keyboard.append_global_keybindings({
+    awful.key({ modkey }, "Left",  function() awful.client.focus.bydirection("left")  end,
+        { description = "focus left", group = "client" }),
+    awful.key({ modkey }, "Right", function() awful.client.focus.bydirection("right") end,
+        { description = "focus right", group = "client" }),
+    -- GNOME-style: Win+Up maximize, Win+Down restore (was focus up/down)
+    awful.key({ modkey }, "Up", function()
+        local c = client.focus
+        if c then c.maximized = true; c:raise() end
+    end, { description = "maximize window", group = "client" }),
+    awful.key({ modkey }, "Down", function()
+        local c = client.focus
+        if not c then return end
+        if c.fullscreen then c.fullscreen = false end
+        if c.maximized or c.maximized_horizontal or c.maximized_vertical then
+            c.maximized = false
+            c.maximized_horizontal = false
+            c.maximized_vertical = false
+        end
+    end, { description = "restore window", group = "client" }),
+    awful.key({ modkey, "Shift" }, "Left",  function() awful.client.swap.bydirection("left")  end,
+        { description = "swap left", group = "client" }),
+    awful.key({ modkey, "Shift" }, "Right", function() awful.client.swap.bydirection("right") end,
+        { description = "swap right", group = "client" }),
+    awful.key({ modkey, "Shift" }, "Up",    function() awful.client.swap.bydirection("up")    end,
+        { description = "swap up", group = "client" }),
+    awful.key({ modkey, "Shift" }, "Down",  function() awful.client.swap.bydirection("down")  end,
+        { description = "swap down", group = "client" }),
+    -- Win+Tab / Win+Shift+Tab: step through the bottom taskbar's tabs in
+    -- order, minimized ones included (they get restored).
+    awful.key({ modkey }, "Tab", function() cycle_tabs(1) end,
+        { description = "next taskbar tab (incl. minimized)", group = "client" }),
+    awful.key({ modkey, "Shift" }, "Tab", function() cycle_tabs(-1) end,
+        { description = "previous taskbar tab (incl. minimized)", group = "client" }),
+    awful.key({ modkey }, "u", awful.client.urgent.jumpto,
+        { description = "jump to urgent window", group = "client" }),
+    awful.key({ modkey, "Control" }, "n", function()
+        local c = awful.client.restore()
+        if c then c:activate { raise = true, context = "key.unminimize" } end
+    end, { description = "restore minimized", group = "client" }),
+    awful.key({ modkey, "Mod1" }, "Left",  function() awful.screen.focus_relative(-1) end,
+        { description = "focus previous monitor", group = "screen" }),
+    awful.key({ modkey, "Mod1" }, "Right", function() awful.screen.focus_relative(1) end,
+        { description = "focus next monitor", group = "screen" }),
+})
+
+-- In somewm maximized windows count as floating and live in a layer above
+-- all tiled windows, so raising a tiled window can never put it over a
+-- maximized one. When you switch to a tiled window (Alt+Tab, taskbar,
+-- run-or-raise, ...) that a maximized window covers, maximize it too, so it
+-- comes to the front (GNOME-like; Super+M undoes it).
+do
+    local USER_SWITCH = { alt_tab = true, tasklist = true, run_or_raise = true,
+        ["key.unminimize"] = true, claude_session = true, launch_follow = true }
+    local function covered_by_maximized(c)
+        for _, o in ipairs(c.screen.clients) do
+            if o ~= c and o:isvisible() and o.maximized and not o.minimized then return true end
+        end
+        return false
+    end
+    client.connect_signal("request::activate", function(c, context, hints)
+        if not USER_SWITCH[context] or not (hints and hints.raise) then return end
+        if c.valid and not c.floating and not c.fullscreen and covered_by_maximized(c) then
+            c.maximized = true
+            gears.timer.delayed_call(function() if c.valid then c:raise() end end)
+        end
+    end)
+end
+
+-- Alt+Tab: MRU cycling of windows on the current workspace, commit on Alt release.
+do
+    local list, idx = {}, 1
+    local function build()
+        list, idx = {}, 1
+        local s = awful.screen.focused()
+        for _, c in ipairs(awful.client.focus.history.list) do
+            if c.valid and c.screen == s and c:isvisible() and awful.client.focus.filter(c) then
+                list[#list + 1] = c
+            end
+        end
+        for _, c in ipairs(awful.client.visible(s)) do   -- windows never focused yet
+            if not gears.table.hasitem(list, c) and awful.client.focus.filter(c) then
+                list[#list + 1] = c
+            end
+        end
+    end
+    local function step(d)
+        if #list < 2 then return end
+        idx = (idx - 1 + d) % #list + 1
+        list[idx]:activate { context = "alt_tab", raise = true }
+    end
+    -- Watchdog: if the Alt release never reaches the grabber (Alt let go
+    -- before the grab was armed, focus change mid-switch, ...), the grabber
+    -- would swallow every key forever. Poll the real modifier state and
+    -- commit as soon as Alt is no longer held.
+    local grabber, watchdog, active = nil, nil, false
+    local function alt_held()
+        for _, m in ipairs(awesome._active_modifiers or {}) do
+            if m == "Mod1" then return true end
+        end
+        return false
+    end
+    watchdog = gears.timer { timeout = 0.1, callback = function()
+        if not active then watchdog:stop(); return end
+        if not alt_held() then grabber:stop() end
+    end }
+    grabber = awful.keygrabber {
+        keybindings = {
+            awful.key { modifiers = { "Mod1" }, key = "Tab", on_press = function() step(1) end },
+            awful.key { modifiers = { "Mod1", "Shift" }, key = "Tab", on_press = function() step(-1) end },
+        },
+        stop_key           = "Mod1",
+        stop_event         = "release",
+        start_callback     = function()
+            active = true
+            awful.client.focus.history.disable_tracking(); build()
+            watchdog:again()
+        end,
+        stop_callback      = function()
+            active = false
+            watchdog:stop()
+            awful.client.focus.history.enable_tracking()
+            if client.focus then awful.client.focus.history.add(client.focus) end
+        end,
+        export_keybindings = true,
+    }
+end
+
+-- layout (tiling)
+awful.keyboard.append_global_keybindings({
+    awful.key({ modkey }, "equal", function() awful.tag.incmwfact(0.05) end,
+        { description = "grow master", group = "layout" }),
+    awful.key({ modkey }, "minus", function() awful.tag.incmwfact(-0.05) end,
+        { description = "shrink master", group = "layout" }),
+    awful.key({ modkey, "Shift" }, "equal", function() awful.tag.incnmaster(1, nil, true) end,
+        { description = "more master windows", group = "layout" }),
+    awful.key({ modkey, "Shift" }, "minus", function() awful.tag.incnmaster(-1, nil, true) end,
+        { description = "fewer master windows", group = "layout" }),
+    awful.key({ modkey, "Control" }, "equal", function() awful.tag.incncol(1, nil, true) end,
+        { description = "more columns", group = "layout" }),
+    awful.key({ modkey, "Control" }, "minus", function() awful.tag.incncol(-1, nil, true) end,
+        { description = "fewer columns", group = "layout" }),
+    awful.key({ modkey }, "backslash", function() awful.layout.inc(1) end,
+        { description = "next layout", group = "layout" }),
+    awful.key({ modkey, "Shift" }, "backslash", function() awful.layout.inc(-1) end,
+        { description = "previous layout", group = "layout" }),
+})
+
+local osd = require("osd")   -- volume/brightness/mic popup (osd.lua)
+
+-- Screenshot helper: mode "full" | "area" (slurp); save=true also writes
+-- ~/Pictures/Screenshots/YYYY-mm-dd_HH-MM-SS.png. Esc in slurp cancels quietly.
+function take_screenshot(mode, save)
+    local file = save and (HOME .. "/Pictures/Screenshots/" .. os.date("%Y-%m-%d_%H-%M-%S") .. ".png")
+    local geo = mode == "area" and 'g=$(slurp) || exit 1; ' or ""
+    local grim = mode == "area" and 'grim -g "$g" ' or "grim "
+    local cmd = geo .. (file
+        and (grim .. "'" .. file .. "' && wl-copy -t image/png < '" .. file .. "'")
+        or  (grim .. "- | wl-copy -t image/png"))
+    awful.spawn.easy_async_with_shell(cmd, function(_, _, _, code)
+        if code ~= 0 then return end
+        naughty.notification { title = "Screenshot", timeout = 2, app_name = "screenshot",
+            text = file and ("Saved " .. file:gsub("^" .. HOME, "~") .. " and copied") or "Copied to clipboard" }
+    end)
+end
+
+-- Backlight via logind (no root, no brightnessctl needed).
+-- Brightness: track the target in Lua (busctl is async, so re-reading sysfs
+-- between quick steps returned the old value and steps got lost), and step
+-- bigger while the key keeps coming. ThinkPad brightness keys arrive via the
+-- ACPI "Video Bus" as instant press+release pairs (no compositor repeat), so
+-- a held key only produces the firmware's slow repeat; acceleration makes up.
+local bright = { target = nil, last = 0, streak = 0 }
+_G._bright_ts = {}   -- recent press times (debug: firmware repeat rate)
+local function set_brightness(delta_pct)
+    local GLib_ = require("lgi").GLib
+    local now = GLib_.get_monotonic_time() / 1e6
+    table.insert(_G._bright_ts, now); if #_G._bright_ts > 40 then table.remove(_G._bright_ts, 1) end
+    local dev = "/sys/class/backlight/intel_backlight/"
+    local function rd(f) local h = io.open(dev .. f); if not h then return nil end
+        local v = tonumber(h:read("*l")); h:close(); return v end
+    local max = rd("max_brightness")
+    if not max then return end
+    local quick = now - bright.last < 0.6
+    bright.streak = quick and bright.streak + 1 or 0
+    bright.last = now
+    local cur = (quick and bright.target) or rd("brightness")
+    if not cur then return end
+    local mult = bright.streak >= 6 and 3 or bright.streak >= 2 and 2 or 1
+    local step = math.floor(max * delta_pct * mult / 100)
+    local new = math.max(math.floor(max * 0.01), math.min(max, cur + step))
+    bright.target = new
+    awful.spawn({ "busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+        "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", "intel_backlight", tostring(new) })
+    osd.show("brightness", new * 100 / max)
+end
+
+-- Held volume/brightness keys repeat at the global 40/s; cap them at one
+-- step per MEDIA_REPEAT seconds (0.05 = 20/s) without slowing typing.
+local MEDIA_REPEAT = 0.05
+local GLib = require("lgi").GLib
+local function throttled(fn)
+    local last = 0
+    return function()
+        local now = GLib.get_monotonic_time() / 1e6
+        if now - last < MEDIA_REPEAT then return end
+        last = now
+        fn()
+    end
+end
+
+-- media / hardware (GNOME volume-step 6)
+awful.keyboard.append_global_keybindings({
+    awful.key({}, "XF86AudioRaiseVolume", throttled(function() osd.volume("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 6%+") end),
+        { description = "volume up", group = "media" }),
+    awful.key({}, "XF86AudioLowerVolume", throttled(function() osd.volume("wpctl set-volume @DEFAULT_AUDIO_SINK@ 6%-") end),
+        { description = "volume down", group = "media" }),
+    awful.key({}, "XF86AudioMute", function() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end,
+        { description = "mute", group = "media" }),
+    -- the micmute LED follows PipeWire's mute (kernel audio-micmute trigger)
+    awful.key({}, "XF86AudioMicMute", function() osd.mic("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle") end,
+        { description = "mic mute", group = "media" }),
+    awful.key({}, "XF86AudioPlay", function() awful.spawn("playerctl play-pause") end,
+        { description = "play/pause", group = "media" }),
+    awful.key({}, "XF86AudioNext", function() awful.spawn("playerctl next") end,
+        { description = "next track", group = "media" }),
+    awful.key({}, "XF86AudioPrev", function() awful.spawn("playerctl previous") end,
+        { description = "previous track", group = "media" }),
+    awful.key({}, "XF86MonBrightnessUp", throttled(function() set_brightness(5) end),
+        { description = "brightness up", group = "media" }),
+    awful.key({}, "XF86MonBrightnessDown", throttled(function() set_brightness(-5) end),
+        { description = "brightness down", group = "media" }),
+})
+
+-- Drag-to-swap for tiled windows. The stock awful.layout.move_handler asks
+-- mouse.current_client, whose somewm hit test walks ALL clients (every tag,
+-- hidden ones too) in creation order, ignoring stacking. A hidden maximized
+-- window can "be under" the pointer, so dragging e.g. the master onto a
+-- small window often didn't swap. Hit-test visible tiled windows instead.
+client.disconnect_signal("request::geometry", awful.layout.move_handler)
+client.connect_signal("request::geometry", function(c, context)
+    if context ~= "mouse.move" or c.floating then return end
+    if mouse.screen ~= c.screen then c.screen = mouse.screen end
+    local t = c.screen.selected_tag
+    if not t or t.layout == awful.layout.suit.floating then return end
+    local m = mouse.coords()
+    local stack = client.get(c.screen, true)       -- bottom → top
+    for i = #stack, 1, -1 do
+        local o = stack[i]
+        if o ~= c and o.valid and o:isvisible() and not o.floating and not o.minimized then
+            local g = o:geometry()
+            if m.x >= g.x and m.x < g.x + g.width and m.y >= g.y and m.y < g.y + g.height then
+                c:swap(o)
+                return
+            end
+        end
+    end
+end)
+
+-- Client mouse bindings registered via signal so user code can append to the
+-- defaults. The same pattern repeats below for keybindings and rules.
+client.connect_signal("request::default_mousebindings", function()
+    awful.mouse.append_client_mousebindings({
+        awful.button({ }, 1, function(c)
+            c:activate { context = "mouse_click" }
+        end),
+        awful.button({ modkey }, 1, function(c)
+            c:activate { context = "mouse_click", action = "mouse_move" }
+        end),
+        awful.button({ modkey }, 3, function(c)
+            c:activate { context = "mouse_click", action = "mouse_resize" }
+        end),
+    })
+end)
+
+client.connect_signal("request::default_keybindings", function()
+    awful.keyboard.append_client_keybindings({
+        awful.key({}, "F11", function(c) c.fullscreen = not c.fullscreen; c:raise() end,
+            { description = "toggle fullscreen", group = "client" }),
+        awful.key({ "Mod1" }, "F4", function(c) c:kill() end,
+            { description = "close", group = "client" }),
+        awful.key({ modkey, "Shift" }, "c", function(c) c:kill() end,
+            { description = "close", group = "client" }),
+        awful.key({ modkey }, "f", function(c) c.floating = not c.floating end,
+            { description = "toggle floating", group = "client" }),
+        awful.key({ modkey, "Control" }, "Return", function(c) c:swap(awful.client.master()) end,
+            { description = "move to master", group = "client" }),
+        awful.key({ modkey }, "o", function(c) c:move_to_screen() end,
+            { description = "move to other monitor", group = "client" }),
+        awful.key({ modkey }, "#28", function(c) c.ontop = not c.ontop end,  -- #28 = t, layout-independent (works in ru)
+            { description = "toggle always on top", group = "client" }),
+        awful.key({ modkey }, "comma", function(c) c.sticky = not c.sticky end,
+            { description = "toggle sticky (all workspaces)", group = "client" }),
+        awful.key({ "Mod1" }, "Escape", function(c) c.minimized = true end,
+            { description = "minimize", group = "client" }),
+        awful.key({ modkey }, "m", function(c) c.maximized = not c.maximized; c:raise() end,
+            { description = "(un)maximize", group = "client" }),
+        awful.key({ modkey, "Control" }, "m", function(c) c.maximized_vertical = not c.maximized_vertical; c:raise() end,
+            { description = "(un)maximize vertically", group = "client" }),
+        awful.key({ modkey, "Shift" }, "m", function(c) c.maximized_horizontal = not c.maximized_horizontal; c:raise() end,
+            { description = "(un)maximize horizontally", group = "client" }),
+    })
+end)
+
+-- Rules
+-- Client rules are appended via signal. `rule`/`rule_any` matches client
+-- properties; `properties` is the defaults table applied on match.
+ruled.client.connect_signal("request::rules", function()
+    -- All clients match this rule.
+    ruled.client.append_rule {
+        id         = "global",
+        rule       = { },
+        properties = {
+            focus     = awful.client.focus.filter,
+            raise     = true,
+            screen    = awful.screen.preferred,
+            placement = awful.placement.centered+awful.placement.no_offscreen, -- mutter center-new-windows
+            size_hints_honor = false,  -- no gaps around terminals in tiled layouts
+        }
+    }
+
+    -- Floating-only apps (small utilities, password managers, media viewers).
+    -- Wayland app_id = desktop-file id; add new ones as literal ids here, they
+    -- are escaped + anchored below (class values are Lua patterns).
+    local floating_classes = {}
+    for _, id in ipairs {
+        -- utilities
+        "org.gnome.Calculator", "gnome-calculator",
+        "com.saivert.pwvucontrol", "org.pulseaudio.pavucontrol", "pavucontrol",
+        "qt6ct",
+        "com.github.mohelm97.screenrecorder",
+        "org.gnome.Zenity", "zenity",
+        "gnome-disk-image-mounter", "gnome-disk-image-writer",
+        "org.gnome.Shell.Extensions.GSConnect.Preferences",
+        "Blueman-manager", "blueman-manager", "Gpick", "gpick",
+        -- password managers
+        "org.keepassxc.KeePassXC", "keepassxc", "KeePassXC",
+        "1Password", "1password", "com.onepassword.OnePassword",
+        -- media viewers
+        "org.gnome.eog", "eog", "org.gnome.Loupe",
+        "mpv", "vlc", "org.videolan.VLC",
+    } do
+        floating_classes[#floating_classes + 1] = "^" .. id:gsub("%p", "%%%0") .. "$"
+    end
+    ruled.client.append_rule {
+        id       = "floating",
+        rule_any = {
+            instance = { "pinentry" },
+            class    = floating_classes,
+            role     = { "pop-up" },
+        },
+        properties = { floating = true }
+    }
+
+    -- Volume mixer (opened from the bar volume number): above everything.
+    ruled.client.append_rule {
+        id         = "mixer",
+        rule_any   = { class = { "^com%.saivert%.pwvucontrol$", "^org%.pulseaudio%.pavucontrol$", "^pavucontrol$" } },
+        properties = { floating = true, ontop = true, raise = true },
+    }
+
+    -- Password managers: always above other windows (incl. 1Password Quick Access).
+    ruled.client.append_rule {
+        id         = "passwords",
+        rule_any   = { class = { "^org%.keepassxc%.KeePassXC$", "^keepassxc$", "^KeePassXC$",
+                                 "^1Password$", "^1password$", "^com%.onepassword%.OnePassword$" } },
+        properties = { floating = true, ontop = true },
+    }
+
+    -- Firefox utility windows (profile chooser, Library) are type=normal, so
+    -- they'd tile full-size: float + centre them. One `rule` per title:
+    -- gears.matcher ORs `rule` with `rule_any`, so they can't be combined.
+    local function ff_utility_size(c)
+        -- a sane dialog size (it arrives screen-sized from tiling), centred
+        local wa, h = c.screen.workarea, c.size_hints or {}
+        c:geometry {
+            width  = math.max(h.min_width or 0, math.floor(wa.width * 0.45)),
+            height = math.max(h.min_height or 0, math.floor(wa.height * 0.5)),
+        }
+        awful.placement.centered(c, { honor_workarea = true })
+        c._ff_utility = true   -- the same window may turn into the browser
+    end
+    for i, title in ipairs { "Choose User Profile", "^Library$" } do
+        ruled.client.append_rule {
+            id         = "firefox-utility-" .. i,
+            rule       = { class = "^firefox", name = title },
+            properties = { floating = true },
+            callback   = ff_utility_size,
+        }
+    end
+
+    -- Slack: the main window stays normal (tiled); huddles and other pop-out
+    -- windows float. All share app_id "slack", so: a Slack window that opens
+    -- while another one exists and isn't titled "[Main]" floats. The main
+    -- window shows "[Main]" in its title once secondary windows exist.
+    ruled.client.append_rule {
+        id       = "slack-secondary",
+        rule     = { class = "^slack$" },
+        callback = function(c)
+            local is_main = (c.name or ""):find("[Main]", 1, true) ~= nil
+            local others = false
+            for _, o in ipairs(client.get()) do
+                if o ~= c and o.valid and o.class == "slack" then others = true; break end
+            end
+            if others and not is_main then
+                c.floating = true
+                awful.placement.centered(c, { honor_workarea = true })
+            else
+                c.floating = false
+            end
+        end,
+    }
+    -- titles change after mapping: a window that becomes "[Main]" is tiled
+    client.connect_signal("property::name", function(c)
+        if c.class == "slack" and c.floating and (c.name or ""):find("[Main]", 1, true) then
+            c.floating = false
+        end
+    end)
+
+    -- Telegram: only the photo/video viewer floats, not the chat window.
+    ruled.client.append_rule {
+        id         = "telegram-media",
+        rule       = { class = "^org%.telegram%.desktop$", name = "^Media viewer$" },
+        properties = { floating = true },
+    }
+
+    -- Terminals: always floating + on top (Mod4+f / Mod4+t still toggle per window).
+    -- class values are Lua patterns, so escape and anchor the literal app_ids.
+    local terminal_classes = {}
+    for _, id in ipairs {
+        "tilix", "com.gexperts.Tilix",
+        "gnome-terminal-server", "Gnome-terminal", "org.gnome.Terminal",
+        "org.gnome.Ptyxis", "Terminator", "terminator",
+        "kitty", "Alacritty", "foot", "footclient",
+        "org.wezfurlong.wezterm", "com.mitchellh.ghostty",
+    } do
+        terminal_classes[#terminal_classes + 1] = "^" .. id:gsub("%p", "%%%0") .. "$"
+    end
+    ruled.client.append_rule {
+        id         = "terminals",
+        rule_any   = { class = terminal_classes },
+        properties = { floating = true, ontop = true },
+    }
+
+    -- Route nested wlroots compositors (e.g. headful integration tests) to the
+    -- media tag so they don't steal focus from the active session.
+    ruled.client.append_rule {
+        id         = "wlroots-tests",
+        rule       = { class = "wlroots" },
+        properties = { tag = "media", switchtotag = false, focus = false },
+    }
+
+    -- Titlebars on normal clients and dialogs
+    ruled.client.append_rule {
+        id         = "titlebars",
+        rule_any   = { type = { "normal", "dialog" } },
+        properties = { titlebars_enabled = false } -- like no-title-bar ext; apps keep CSD
+    }
+end)
+
+-- Notifications
+-- Notification rules use the same append-via-signal pattern as client rules.
+-- Match on app_name/title/urgency/category, set bg/fg/timeout/ignore/etc.
+ruled.notification.connect_signal('request::rules', function()
+    ruled.notification.append_rule {
+        rule       = { },
+        properties = {
+            screen           = awful.screen.preferred,
+            implicit_timeout = 5,
+            position         = "top_middle",
+        }
+    }
+end)
+
+-- Popup look: gruvbox, rounded, fixed width, top centre below the bar.
+beautiful.notification_border_width = dpi(2)
+beautiful.notification_border_color = require("ui").C.accent
+beautiful.notification_bg           = beautiful.bg_normal
+beautiful.notification_fg           = beautiful.fg_normal
+beautiful.notification_shape        = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end
+beautiful.notification_margin       = dpi(12)
+beautiful.notification_spacing      = dpi(8)
+beautiful.notification_max_width    = dpi(380)
+beautiful.notification_min_width    = dpi(380)
+beautiful.notification_icon_size    = dpi(48)
+naughty.config.padding              = dpi(10)
+
+-- Stack width comes from notification_width (box.lua), NOT min/max_width.
+beautiful.notification_width        = dpi(380)
+
+-- Custom template: body text goes through textutil.softbreak (Clay wraps only
+-- at spaces, so long URLs/paths widened the content past the box and got
+-- clipped). Body truncated to ~8 lines / 500 chars instead of a height
+-- constraint (Clay squeezes content over the title rather than clipping);
+-- full text stays in the bell history.
+local softbreak = require("textutil").softbreak
+local truncate  = require("textutil").truncate
+local function notif_body()
+    local tb = wibox.widget.textbox()
+    tb:set_font(beautiful.notification_font)
+    tb:set_wrap("word")
+    tb:set_ellipsize("none")   -- textbox default is "end": no wrapping at all
+    local cur
+    local function refresh()
+        local n = cur and cur[1]
+        local m = truncate(n and n.message or "", 8, 500)
+        m = softbreak(m)
+        if not tb:set_markup_silently(m) then tb:set_text(m) end
+    end
+    function tb:set_notification(n)
+        if cur and cur[1] then cur[1]:disconnect_signal("property::message", refresh) end
+        cur = setmetatable({ n }, { __mode = "v" })
+        n:connect_signal("property::message", refresh)
+        refresh()
+    end
+    return tb
+end
+
+local notif_template = {
+    {
+        {
+            {
+                {
+                    naughty.widget.icon,
+                    {
+                        naughty.widget.title,
+                        { widget = notif_body },
+                        spacing = dpi(4),
+                        layout  = wibox.layout.fixed.vertical,
+                    },
+                    fill_space = true,
+                    spacing    = dpi(8),
+                    layout     = wibox.layout.fixed.horizontal,
+                },
+                naughty.list.actions,
+                spacing = dpi(10),
+                layout  = wibox.layout.fixed.vertical,
+            },
+            margins = beautiful.notification_margin,
+            widget  = wibox.container.margin,
+        },
+        id     = "background_role",
+        widget = naughty.container.background,
+    },
+    strategy = "max",
+    width    = dpi(380),
+    widget   = wibox.container.constraint,
+}
+
+naughty.connect_signal("request::display", function(n)
+    -- nor over the open clock panel: the notification lands in its list instead
+    if barwidgets.center_open() then return end
+    local box = naughty.layout.box { notification = n, widget_template = notif_template }
+    -- left click: open the app (default action + run-or-raise); right: dismiss
+    box:buttons {
+        awful.button({}, 1, function() barwidgets.open_notification(n) end),
+        awful.button({}, 3, function()
+            n:destroy(naughty.notification_closed_reason.silent)
+        end),
+    }
+end)
+
+-- Firefox may set the title after mapping: re-run rules for its windows
+-- whose title changes within their first 2 seconds.
+client.connect_signal("request::manage", function(c) c._born_at = os.time() end)
+local function ff_utility_title(name)
+    name = name or ""
+    return name:find("Choose User Profile", 1, true) ~= nil or name == "Library"
+end
+client.connect_signal("property::name", function(c)
+    if not (c.class or ""):lower():match("^firefox") then return end
+    if c._ff_utility then
+        -- the profile chooser becomes the main browser window (same surface,
+        -- new title): put it back into tiling
+        if not ff_utility_title(c.name) then
+            c._ff_utility = nil
+            c.floating = false
+            c.maximized = false   -- stale dialog-size geometry otherwise sticks
+        end
+    elseif c._born_at and os.time() - c._born_at <= 2 and ff_utility_title(c.name) then
+        ruled.client.apply(c)
+    end
+end)
+
+-- Sloppy focus (focus follows mouse)
+client.connect_signal("mouse::enter", function(c)
+    c:activate { context = "mouse_enter", raise = false }
+end)

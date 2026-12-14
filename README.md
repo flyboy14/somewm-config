@@ -1,0 +1,161 @@
+# somewm config
+
+A GNOME-like desktop on [somewm](https://github.com/trip-zip/somewm): the
+AwesomeWM Lua API running on Wayland (wlroots). It started as a move off GNOME
+Shell and tries to keep what GNOME did well (named workspaces that apps go to on
+their own, run-or-raise hotkeys, a clock panel with notifications and a calendar,
+a quick-settings style bar, nothing stealing your focus), plus tiling and a lot
+less overhead.
+
+![top bar](screenshots/bar.png)
+
+Tested on Arch Linux, `somewm-git 2.1.2`, on a ThinkPad T14 with a us/ru
+keyboard layout.
+
+## What's in it
+
+**Bar (top)**: workspaces · run prompt · VPN + public IP · clock with weather
+(click: notifications, calendar, weather, world clocks) · CPU/RAM/disk ·
+Claude Code sessions · tray · keyboard layout · Wi-Fi · Bluetooth · phone
+(GSConnect) · volume · battery + power profile.
+**Taskbar (bottom)**: the windows of the current workspace as tabs.
+
+| Module | What it does |
+|---|---|
+| `rc.lua` | Main config: theme, bars, rules, keys, autostart, idle lock |
+| `workspaces.lua` | 8 static workspaces, apps sent to their workspace (static map + learned per app, or pinned), the no-focus-stealing guard, link and tray-click exceptions |
+| `runorraise.lua` | Run-or-raise hotkeys (a native stand-in for jumpapp, which is X11-only) |
+| `barwidgets.lua` | Clock panel (notification history, calendar, world clocks), CPU/RAM/disk, notification banners |
+| `claude.lua` + `claude-usage.sh` | [Claude Code](https://claude.com/claude-code) widget: session states (busy / waiting / idle), alerts, quick-ask popup (`claude -p`), jump to a session's terminal, today's token usage with a rough USD estimate at API prices |
+| `weather.lua` | Open-Meteo weather in the clock and the panel |
+| `vpn.lua` | NetworkManager VPN switcher + public IP and flag |
+| `netwidgets.lua` | Wi-Fi and Bluetooth icons with menus (nmcli, BlueZ over D-Bus) |
+| `volume.lua` | Volume: click to mute, scroll to change, right-click for the output device |
+| `battery.lua` + `powerprofile.lua` | Battery icon with the power profile (power-profiles-daemon / tuned-ppd); the theme accent follows the profile |
+| `osd.lua` | Volume / brightness / mic popup |
+| `clipboard.lua` | Clipboard history (cliphist) with a picker on Alt+F3 |
+| `wallpaper.lua` | Wallpaper picker (right-click the desktop) |
+| `gsconnect.lua` + `remotedesktop.lua` | GSConnect (KDE Connect) without GNOME Shell: phone battery, actions, clipboard sync, and remote input from the phone |
+| `dim.lua` | Darkens unfocused windows |
+| `barfade.lua` | See-through bars that turn solid when a window touches them |
+| `kbfix.lua` | Binds letter keys by keycode, so hotkeys also work on the Russian layout |
+| `kblayout.lua` | Remembers the keyboard layout per app |
+| `escclose.lua` | Esc closes any open popup, menu or panel |
+| `cursorhide.lua` | Hides the mouse pointer after 10 s without motion |
+| `dbuswatch.lua` | Shared D-Bus subscriptions (NetworkManager, BlueZ, power profiles) |
+| `ui.lua` | Shared palette and helpers |
+| `traystyle.lua`, `bartext.lua`, `textutil.lua`, `keyrepeat.lua`, `kbdlight.lua`, `rofi.lua` | Small helpers |
+| `extras/` | Firefox link relay and xdg-desktop-portal routing (see below) |
+
+## Behaviour worth knowing
+
+- **Nothing steals focus.** A window that opens or asks for attention without
+  you starting it stays where it is and marks its workspace urgent (Win+U jumps
+  there). The exceptions:
+  - an app you just started from a hotkey, the launcher or the run prompt
+  - a browser opening a link you just clicked in another app
+  - an app whose tray icon you just clicked
+  - apps listed in `M.follow` in `workspaces.lua` (VLC here)
+- **Workspaces**: `home web ed ide media vm etc im`. Apps go to the workspace
+  in `M.static`. If you move an app by hand, that's remembered in
+  `~/.cache/somewm/workspace-memory` (Win+Shift+Backspace forgets it).
+  Apps in `M.pinned` always go to their workspace.
+- **Link opens** (`extras/`): Slack, Electron and GTK apps open links through
+  gio or a portal and never ask for activation, so Firefox would open in the
+  background. `firefox-link` hands the URL to somewm, which starts Firefox with
+  an activation token, so the window comes to the front and its workspace is
+  shown.
+- Password managers (KeePassXC, 1Password), the volume mixer and terminals float
+  on top.
+
+## Keys
+
+`Win` = Super. Letter keys are bound by keycode, so they work on any layout.
+
+| Keys | Action |
+|---|---|
+| Win+1…8 / Win+Q / Win+E | Workspace n / left / right |
+| Win+Shift+1…8 / Q / E | Move window there (and follow it) |
+| Win+End, Win+Shift+End | Last workspace / move window there |
+| Win+Escape | Minimize all (toggle) |
+| Win+U | Jump to the urgent window |
+| Win+Up / Win+Down | Maximize / restore |
+| Win+Left / Win+Right | Focus left / right |
+| Win+Shift+arrows | Swap windows |
+| Win+Tab / Win+Shift+Tab | Next / previous taskbar tab (minimized included) |
+| Alt+Tab | Switch windows |
+| Win+T | Toggle always on top |
+| Win+F, F11 | Toggle floating, fullscreen |
+| Win+M | (Un)maximize |
+| Alt+F4, Win+Shift+C | Close |
+| Win+Return | Terminal (run-or-raise) · Win+Shift+Return: new terminal |
+| Win+N / B / L / S / Z / P / J … | Run-or-raise: Firefox, qutebrowser, VS Code, Slack, Telegram, 1Password, Tidal … |
+| Alt+F2 / Win+R | App launcher (rofi) / run prompt in the bar |
+| Win+A | Claude quick ask |
+| Win+X | Notifications + calendar |
+| Alt+F3 | Clipboard history |
+| Print / Shift+Print / Ctrl+Print | Screenshot: full → clipboard / area → clipboard / area → file + clipboard |
+| Win+Space | Switch keyboard layout |
+| Win+Shift+D | Toggle dimming of unfocused windows |
+| Win+Shift+Escape | Lock screen · Win+Shift+I: pause auto-lock |
+| Win+Ctrl+R | Reload the config (windows survive) |
+| Win+F1 | All keys |
+
+## Install
+
+```sh
+git clone https://github.com/flyboy14/somewm-config
+mv ~/.config/somewm ~/.config/somewm.bak 2>/dev/null
+ln -s "$PWD/somewm-config/somewm" ~/.config/somewm
+
+# optional extras
+somewm-config/extras/install-firefox-link.sh
+cp somewm-config/extras/xdg-desktop-portal/somewm-portals.conf ~/.config/xdg-desktop-portal/
+```
+
+Then select somewm at login, or reload a running session with Win+Ctrl+R.
+Check the config first with `somewm --check ~/.config/somewm/rc.lua`, and for
+syntax errors in the modules with `luajit -bl <file>.lua`. If a module fails to
+load, somewm quietly falls back to its default config.
+
+### Packages
+
+Core: `somewm-git`, `lua-lgi`, `luajit`, `jq`, `curl`, `imagemagick`,
+`networkmanager`, `pipewire` + `wireplumber` (`wpctl`, `pactl`),
+`wl-clipboard`, `cliphist`, `grim`, `slurp`, `rofi`, `swayidle`,
+`xdg-desktop-portal-wlr`, `xdg-desktop-portal-gtk`, `polkit-gnome`,
+`power-profiles-daemon` or `tuned-ppd`, `playerctl`.
+
+Optional, per module: `claude-code` (Claude widget), GSConnect (phone),
+`pwvucontrol` (mixer), `tilix` (terminal), `1password`, `keepassxc`.
+
+### Things to change for your setup
+
+- `rc.lua`: the terminal, autostart apps and the run-or-raise app list. A few
+  hotkeys call scripts in `~/scripts/` (translation, mic mute) that aren't in
+  this repo.
+- `workspaces.lua`: `M.static`, `M.pinned`, `M.follow`.
+- `barwidgets.lua`: `cfg.world_clocks`.
+- `weather.lua`: the location comes from your IP. To set it yourself, use
+  `require("weather").setup { lat = .., lon = .., name = ".." }` in `rc.lua`.
+- `theme`: the theme name (`gruvbox`). The base background is set right after
+  `beautiful.init` in `rc.lua`.
+
+## Notes on somewm
+
+Some somewm behaviours this config works around (they're commented in the code):
+
+- Widgets are laid out by Clay. Custom `:draw` / `:fit` are never called, a
+  textbox uses the font of its first markup run for the whole text, and text
+  wraps only at spaces.
+- `io.popen` is wrapped as `timeout 3 sh -c "%q"`, so `$` and backticks get
+  expanded by the outer shell.
+- If a required module has a syntax error at reload, somewm falls back to
+  `/etc/xdg/somewm/rc.lua` without telling you. Check `awesome.conffile` after
+  a reload.
+- Popups are placed by the compositor. Set `preferred_positions` instead of
+  `x`/`y`.
+
+## License
+
+No license is set yet.

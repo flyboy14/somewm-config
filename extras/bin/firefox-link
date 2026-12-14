@@ -1,0 +1,21 @@
+#!/bin/sh
+# Firefox launcher used by ~/.local/share/applications/firefox.desktop.
+# Under somewm, URL opens (Slack "Open in Jira", gio, portal, xdg-open) are
+# relayed to the compositor, which spawns Firefox with an xdg-activation token
+# so the window comes to the front and its workspace is shown (GNOME parity).
+# Anywhere else, or if the relay fails, it is a plain exec of Firefox.
+FF=/usr/lib/firefox/firefox
+if [ $# -gt 0 ] && [ "$XDG_CURRENT_DESKTOP" = somewm ] && command -v somewm-client >/dev/null 2>&1; then
+    lua="local a={[==[$FF]==]"
+    ok=1
+    for arg in "$@"; do
+        case "$arg" in *']=='*|*'
+'*) ok=0 ;; esac
+        lua="$lua,[==[$arg]==]"
+    done
+    lua="$lua}; return require('workspaces').open_link(a)"
+    if [ $ok = 1 ] && somewm-client eval "$lua" 2>/dev/null | grep -q '^queued$'; then
+        exit 0
+    fi
+fi
+exec "$FF" "$@"

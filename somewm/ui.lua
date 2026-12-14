@@ -1,0 +1,107 @@
+-- Shared UI bits for the bar modules: a named colour palette that follows the
+-- active theme (theme menu: gruvbox / catppuccin / nord), plus small helpers.
+--   local P = require("ui").C        -- P.fg, P.dim, P.accent, P.red, ...
+--   local ui = require("ui")         -- ui.shq(s), ui.read_file(path), ui.rounded(r)
+-- Modules keep their own semantic tables (C.busy, C.label, ...) mapped onto
+-- these names, so a theme switch recolours everything consistently.
+local beautiful = require("beautiful")
+local gears     = require("gears")
+
+local M = {}
+
+-- status colours the themes don't define, per theme
+local STATUS = {
+    gruvbox    = { yellow = "#fabd2f", green = "#8ec07c", blue = "#83a598", lime = "#b8bb26",
+                   red = "#fb4934", accent = "#fe8019", dim = "#928374" },
+    catppuccin = { yellow = "#f9e2af", green = "#a6e3a1", blue = "#89b4fa", lime = "#a6e3a1",
+                   red = "#f38ba8", accent = "#fab387", dim = "#7f849c" },
+    nord       = { yellow = "#ebcb8b", green = "#a3be8c", blue = "#81a1c1", lime = "#a3be8c",
+                   red = "#bf616a", accent = "#d08770", dim = "#7b88a1" },
+}
+
+local function theme_name()
+    local p = beautiful.theme_path or ""
+    for name in pairs(STATUS) do
+        if p:find("/" .. name .. "/", 1, true) then return name end
+    end
+    return "gruvbox"
+end
+M.theme = theme_name()
+
+local S = STATUS[M.theme]
+
+-- Theme accent = colour of the active power profile (same colours as the
+-- battery mode line / profile dropdown). The profile is cached by
+-- powerprofile.lua in ~/.cache/somewm/power-profile (used at startup); a
+-- profile change recolours live via M.set_accent (no config reload).
+M.PROFILE_COLOR = { ["power-saver"] = S.green, balanced = "#4f8ff7", performance = S.accent }
+M.PROFILE_CACHE = gears.filesystem.get_cache_dir() .. "power-profile"
+local function cached_profile()
+    local f = io.open(M.PROFILE_CACHE, "r")
+    if not f then return nil end
+    local p = f:read("*l"); f:close()
+    return p
+end
+M.profile = cached_profile()
+local ACCENT = M.PROFILE_COLOR[M.profile or ""] or S.accent
+-- focused window border follows the accent too
+beautiful.border_color_active = ACCENT
+
+M.C = {
+    fg     = beautiful.fg_normal or "#ebdbb2",
+    bg     = beautiful.bg_normal or "#282828",
+    bg1    = beautiful.bg_focus or "#3c3836",    -- raised surfaces, pills, selection
+    dim    = S.dim,                             -- labels, idle/off states
+    accent = ACCENT,                            -- highlights, busy, popup borders (= power profile colour)
+    orange = S.accent,                          -- the theme's own accent, fixed
+    border = ACCENT,                            -- selected tag / focused task underline
+    red    = S.red,
+    yellow = S.yellow,
+    green  = S.green,
+    blue   = S.blue,
+    lime   = S.lime,
+    brand  = "#d97757",                         -- Claude spark (brand colour, theme-independent)
+}
+
+-- Live accent changes. Modules that copy the accent into their own tables
+-- register them with M.bind(tbl, key); anything built once (popup borders,
+-- pre-tinted icons) registers a hook with M.on_accent(fn(color)).
+local bound, hooks = {}, {}
+function M.bind(tbl, key) bound[#bound + 1] = { tbl, key } end
+function M.on_accent(fn) hooks[#hooks + 1] = fn end
+
+function M.set_accent(color)
+    if not color or color == M.C.accent then return end
+    M.C.accent, M.C.border = color, color
+    beautiful.border_color_active = color
+    beautiful.notification_border_color = color
+    for _, b in ipairs(bound) do b[1][b[2]] = color end
+    for _, fn in ipairs(hooks) do
+        local ok, err = pcall(fn, color)
+        if not ok then gears.debug.print_warning("ui.set_accent hook: " .. tostring(err)) end
+    end
+    local c = client.focus
+    if c and c.valid then c.border_color = color end
+    for s in screen do   -- underline colours are read in the list callbacks
+        for _, w in ipairs { s.mytaglist, s.mytasklist } do
+            local now = w and (w._do_taglist_update_now or w._do_tasklist_update_now)
+            if now then now() end
+        end
+    end
+end
+
+function M.shq(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
+
+function M.read_file(path)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local s = f:read("*a")
+    f:close()
+    return s
+end
+
+function M.rounded(r)
+    return function(cr, w, h) gears.shape.rounded_rect(cr, w, h, r) end
+end
+
+return M
