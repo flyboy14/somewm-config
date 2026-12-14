@@ -12,6 +12,7 @@ local awful = require("awful")
 -- Bind letter/punctuation hotkeys by keycode so they also work in the ru
 -- layout. Must run before any awful.key is created (kbfix.lua).
 require("kbfix").install()
+require("menufit")   -- submenus flip left/up at screen edges
 require("escclose").install()   -- Esc closes all open popups/menus/tooltips
 require("awful.autofocus")
 local wibox = require("wibox")
@@ -317,12 +318,14 @@ local power_items = {
 }
 
 local wallpaper = require("wallpaper")   -- selector: desktop right-click → wallpaper
-mymainmenu = awful.menu({ items = { { "somewm", menu_items, beautiful.awesome_icon },
-                                    { "wallpaper", wallpaper.menu_items() },
-                                    { "open terminal", terminal },
-                                    { "power", power_items },
-                                  }
-                        })
+local mainmenu_items = { { "somewm", menu_items, beautiful.awesome_icon },
+                         { "wallpaper", wallpaper.menu_items() },
+                         { "open terminal", terminal },
+                         { "power", power_items },
+                       }
+mymainmenu = awful.menu({ items = mainmenu_items })
+-- open where the whole submenu tree fits on screen (see ui.menu_coords)
+local function mainmenu_args() return { coords = require("ui").menu_coords(mainmenu_items) } end
 
 
 -- Layouts
@@ -735,7 +738,7 @@ end)
 
 -- Mouse bindings
 awful.mouse.append_global_mousebindings({
-    awful.button({ }, 3, function () mymainmenu:toggle() end),
+    awful.button({ }, 3, function () mymainmenu:toggle(mainmenu_args()) end),
     awful.button({ }, 4, awful.tag.viewprev),
     awful.button({ }, 5, awful.tag.viewnext),
 })
@@ -750,7 +753,7 @@ local HOME = os.getenv("HOME")
 awful.keyboard.append_global_keybindings({
     awful.key({ modkey }, "F1", hotkeys_popup.show_help,
         { description = "show help", group = "somewm" }),
-    awful.key({ modkey }, "w", function() mymainmenu:show() end,
+    awful.key({ modkey }, "w", function() mymainmenu:show(mainmenu_args()) end,
         { description = "show main menu", group = "somewm" }),
     awful.key({ modkey, "Control" }, "r", awesome.restart,
         { description = "reload somewm", group = "somewm" }),
@@ -1144,6 +1147,7 @@ local function throttled(fn)
 end
 
 -- media / hardware (GNOME volume-step 6)
+local FN_WINDOW, fn_at, f1_muting = 0.3, 0, false
 awful.keyboard.append_global_keybindings({
     awful.key({}, "XF86AudioRaiseVolume", throttled(function() osd.volume("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 6%+") end),
         { description = "volume up", group = "media" }),
@@ -1151,9 +1155,23 @@ awful.keyboard.append_global_keybindings({
         { description = "volume down", group = "media" }),
     awful.key({}, "XF86AudioMute", function() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end,
         { description = "mute", group = "media" }),
-    -- this ThinkPad's Fn+F1 arrives as XF86WakeUp (+ plain F1)
-    awful.key({}, "XF86WakeUp", function() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end,
-        { description = "mute (Fn+F1)", group = "media" }),
+    -- This ThinkPad's Fn+F1 arrives as XF86WakeUp (the Fn key itself, sometimes
+    -- twice) immediately followed by a plain F1. Fn only arms; F1 within
+    -- FN_WINDOW of it mutes once per press. A plain F1 is passed on to the
+    -- focused app via fake_input (fake keys don't hit bindings: no loop).
+    awful.key({}, "XF86WakeUp", function() fn_at = GLib.get_monotonic_time() / 1e6 end),
+    awful.key({}, "F1", function()
+        local now = GLib.get_monotonic_time() / 1e6
+        if f1_muting then return end                  -- held Fn+F1: ignore repeats
+        if now - fn_at < FN_WINDOW then
+            f1_muting, fn_at = true, 0
+            osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
+        else
+            root.fake_input("key_press", 67)          -- X keycode of F1 (evdev 59 + 8)
+            root.fake_input("key_release", 67)
+        end
+    end, function() f1_muting = false end,
+        { description = "mute (Fn+F1); plain F1 passes through", group = "media" }),
     -- the micmute LED follows PipeWire's mute (kernel audio-micmute trigger)
     awful.key({}, "XF86AudioMicMute", function() osd.mic("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle") end,
         { description = "mic mute", group = "media" }),
@@ -1500,26 +1518,32 @@ beautiful.notification_width        = dpi(380)
 -- full text stays in the bell history.
 local softbreak = require("textutil").softbreak
 local truncate  = require("textutil").truncate
-local function notif_body()
-    local tb = wibox.widget.textbox()
-    tb:set_font(beautiful.notification_font)
-    tb:set_wrap("word")
-    tb:set_ellipsize("none")   -- textbox default is "end": no wrapping at all
-    local cur
-    local function refresh()
-        local n = cur and cur[1]
-        local m = truncate(n and n.message or "", 8, 500)
-        m = softbreak(m)
-        if not tb:set_markup_silently(m) then tb:set_text(m) end
+-- Body and title both go through softbreak + truncate: an unbreakable token
+-- in the TITLE widened the whole content past the box just like the body.
+local function notif_text(field, max_lines, max_chars)
+    return function()
+        local tb = wibox.widget.textbox()
+        tb:set_font(beautiful.notification_font)
+        tb:set_wrap("word")
+        tb:set_ellipsize("none")   -- textbox default is "end": no wrapping at all
+        local cur
+        local function refresh()
+            local n = cur and cur[1]
+            local m = truncate(n and n[field] or "", max_lines, max_chars)
+            m = softbreak(m)
+            if not tb:set_markup_silently(m) then tb:set_text(m) end
+        end
+        function tb:set_notification(n)
+            if cur and cur[1] then cur[1]:disconnect_signal("property::" .. field, refresh) end
+            cur = setmetatable({ n }, { __mode = "v" })
+            n:connect_signal("property::" .. field, refresh)
+            refresh()
+        end
+        return tb
     end
-    function tb:set_notification(n)
-        if cur and cur[1] then cur[1]:disconnect_signal("property::message", refresh) end
-        cur = setmetatable({ n }, { __mode = "v" })
-        n:connect_signal("property::message", refresh)
-        refresh()
-    end
-    return tb
 end
+local notif_title = notif_text("title", 2, 120)
+local notif_body  = notif_text("message", 8, 500)
 
 local notif_template = {
     {
@@ -1528,7 +1552,7 @@ local notif_template = {
                 {
                     naughty.widget.icon,
                     {
-                        naughty.widget.title,
+                        { widget = notif_title },
                         { widget = notif_body },
                         spacing = dpi(4),
                         layout  = wibox.layout.fixed.vertical,
