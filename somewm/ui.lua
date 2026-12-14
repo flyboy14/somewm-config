@@ -119,13 +119,12 @@ function M.layered_icon(dir, layers)
 end
 
 -- Root menu position: under the pointer, nudged left/up only if the menu
--- itself would leave the workarea. Submenus flip on their own (menufit.lua).
---   m:toggle { coords = ui.menu_coords(items) }
+-- itself would leave the workarea. menufit.lua applies it to every root menu.
 function M.menu_coords(items, theme)
     theme = theme or {}
     local W = theme.width or beautiful.menu_width or 100
     local H = theme.height or beautiful.menu_height or 16
-    local B = 2 * (beautiful.menu_border_width or 1)
+    local B = 2 * (theme.border_width or beautiful.menu_border_width or 1)
     local w, h = W + B, #items * H + B
     local m = mouse.coords()
     local wa = (mouse.screen or require("awful").screen.focused()).workarea

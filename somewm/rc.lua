@@ -324,8 +324,6 @@ local mainmenu_items = { { "somewm", menu_items, beautiful.awesome_icon },
                          { "power", power_items },
                        }
 mymainmenu = awful.menu({ items = mainmenu_items })
--- open where the whole submenu tree fits on screen (see ui.menu_coords)
-local function mainmenu_args() return { coords = require("ui").menu_coords(mainmenu_items) } end
 
 
 -- Layouts
@@ -738,7 +736,7 @@ end)
 
 -- Mouse bindings
 awful.mouse.append_global_mousebindings({
-    awful.button({ }, 3, function () mymainmenu:toggle(mainmenu_args()) end),
+    awful.button({ }, 3, function () mymainmenu:toggle() end),
     awful.button({ }, 4, awful.tag.viewprev),
     awful.button({ }, 5, awful.tag.viewnext),
 })
@@ -753,7 +751,7 @@ local HOME = os.getenv("HOME")
 awful.keyboard.append_global_keybindings({
     awful.key({ modkey }, "F1", hotkeys_popup.show_help,
         { description = "show help", group = "somewm" }),
-    awful.key({ modkey }, "w", function() mymainmenu:show(mainmenu_args()) end,
+    awful.key({ modkey }, "w", function() mymainmenu:show() end,
         { description = "show main menu", group = "somewm" }),
     awful.key({ modkey, "Control" }, "r", awesome.restart,
         { description = "reload somewm", group = "somewm" }),

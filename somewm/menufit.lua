@@ -4,8 +4,8 @@
 -- aligned, with no flipping. require("menufit") (before any menu is built)
 -- makes each submenu open on the left when the right side has no room, and
 -- grow upwards (bottom aligned with its item) when it would run off the bottom.
--- The root menu still opens under the cursor; see ui.menu_coords for keeping
--- the root menu itself on screen.
+-- A root menu shown without explicit coords opens under the cursor, nudged
+-- left/up only as far as needed to stay on screen (ui.menu_coords).
 local amenu      = require("awful.menu")
 local attachment = require("awful._attachment")
 
@@ -28,8 +28,9 @@ amenu.new = function(...)
     local orig_show = m.show
     m.show = function(self, args)
         if not self.parent then
-            local c = (args and args.coords) or mouse.coords()
-            self._fit_pos = { x = c.x, y = c.y }
+            args = args or {}
+            args.coords = args.coords or require("ui").menu_coords(self.items, self.theme)
+            self._fit_pos = { x = args.coords.x, y = args.coords.y }
         end
         return orig_show(self, args)
     end

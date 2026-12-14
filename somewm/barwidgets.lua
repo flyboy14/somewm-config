@@ -682,22 +682,39 @@ naughty.connect_signal("property::suspended", render_bells)
 -- notifications + calendar panel, right click toggles Do Not Disturb.
 local clocks = setmetatable({}, { __mode = "k" })   -- weak: unplugged screens
 
+local dot_svg = gears.surface.load_uncached(gears.filesystem.get_configuration_dir() .. "icons/dot.svg")
+local dot_cache = {}   -- colour -> tinted surface (accent can change live)
+local function dot_image(color)
+    dot_cache[color] = dot_cache[color] or gears.color.recolor_image(gears.surface.duplicate_surface(dot_svg), color)
+    return dot_cache[color]
+end
+
 render_clocks = function()
     for c in pairs(clocks) do
-        if naughty.suspended then
-            c.dot:set_markup(string.format('<span foreground="%s">⊘</span>', C.label))
-        elseif unread > 0 then
-            c.dot:set_markup(string.format('<span foreground="%s">●</span>', C.accent))
-        else
-            c.dot:set_markup("")
-        end
-        c.dot.visible = naughty.suspended or unread > 0
+        -- icons, not ⊘ / ● glyphs: those sat off-centre in the font
+        c.dnd.visible = naughty.suspended
+        c.dot.visible = not naughty.suspended and unread > 0
+        if c.dot.visible then c.dot_img.image = dot_image(C.accent) end
     end
 end
 
 function M.clock(s, args)
     args = args or {}
-    local dot = wibox.widget { widget = wibox.widget.textbox }
+    local dot_img = wibox.widget { widget = wibox.widget.imagebox, resize = true,
+        forced_width = dpi(8), forced_height = dpi(8) }
+    local dot = wibox.widget { dot_img, valign = "center", halign = "center",
+        widget = wibox.container.place, visible = false }
+    local dnd = wibox.widget {
+        {
+            image = gears.color.recolor_image(gears.surface.load_uncached(
+                gears.filesystem.get_configuration_dir() .. "icons/dnd.svg"), C.label),
+            resize = true, forced_width = dpi(13), forced_height = dpi(13),
+            widget = wibox.widget.imagebox,
+        },
+        valign = "center", halign = "center",
+        widget = wibox.container.place,
+        visible = false,
+    }
     -- weather: emoji and temperature in separate textboxes (emoji colour bug)
     local wx_icon = wibox.widget { widget = wibox.widget.textbox, visible = false }
     local wx_temp = wibox.widget { widget = wibox.widget.textbox, visible = false }
@@ -710,7 +727,7 @@ function M.clock(s, args)
                     layout  = wibox.layout.fixed.horizontal,
                 },
                 { format = args.format or "%a %b %d  %-I:%M %p", widget = wibox.widget.textclock },
-                dot,
+                dot, dnd,
                 spacing = dpi(9),
                 layout  = wibox.layout.fixed.horizontal,
             },
@@ -720,7 +737,7 @@ function M.clock(s, args)
         shape  = rounded(dpi(4)),
         widget = wibox.container.background,
     }
-    w.dot = dot
+    w.dot, w.dot_img, w.dnd = dot, dot_img, dnd
     clocks[w] = true
     local function render_weather()
         local cur = weather.current()

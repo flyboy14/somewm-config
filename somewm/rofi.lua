@@ -57,8 +57,32 @@ textbox { text-color: @dim; }
 end
 write_theme()
 
+-- Window size used to keep it on screen: width from the theme above; height
+-- = padding + inputbar + 9 rows (rofi shrinks it when fewer apps match).
+local WIN_W, WIN_H = 560, 420
+
+-- Top-left corner under the pointer, clamped to the pointer's screen,
+-- relative to that screen (rofi's layer surface is per output).
+local function at_pointer()
+    local m = mouse.coords()
+    local s = mouse.screen or awful.screen.focused()
+    local g, wa = s.geometry, s.workarea
+    local x = math.max(wa.x, math.min(m.x, wa.x + wa.width - WIN_W))
+    local y = math.max(wa.y, math.min(m.y, wa.y + wa.height - WIN_H))
+    return x - g.x, y - g.y, s
+end
+
 function M.drun()
-    awful.spawn({ "rofi", "-show", "drun", "-display-drun", ">", "-theme", M.theme_path })
+    local x, y, s = at_pointer()
+    local cmd = { "rofi", "-show", "drun", "-display-drun", ">", "-theme", M.theme_path,
+        -- open at the pointer
+        "-theme-str", string.format(
+            "window { location: northwest; anchor: northwest; x-offset: %dpx; y-offset: %dpx; }", x, y),
+        -- highlight on hover, run on single click
+        "-hover-select", "-me-select-entry", "", "-me-accept-entry", "MousePrimary" }
+    local out = s.outputs and s.outputs[1] and s.outputs[1].name or s.name
+    if out then cmd[#cmd + 1] = "-m"; cmd[#cmd + 1] = out end
+    awful.spawn(cmd)
 end
 
 return M

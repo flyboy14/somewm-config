@@ -4,7 +4,7 @@
 --   netw.wifi(), netw.bluetooth()      -- widgets
 -- Wi-Fi via nmcli (no polkit agent needed: network-control=yes).
 -- Bluetooth via BlueZ D-Bus (busctl + jq); bluetoothctl is not installed.
--- Left click: menu.  Right click: Wi-Fi rescan / BT power toggle.
+-- Wi-Fi: left click menu, right click rescan.  BT: left click power toggle, right click menu.
 local awful     = require("awful")
 local gears     = require("gears")
 local wibox     = require("wibox")
@@ -303,14 +303,14 @@ function M.bluetooth()
     local w = make_icon()
     bt.widgets[w] = true
     w:buttons {
-        awful.button({}, 1, bt_show_menu),
-        awful.button({}, 3, function() bt_set_power(not bt.powered) end),
+        awful.button({}, 3, bt_show_menu),
+        awful.button({}, 1, function() bt_set_power(not bt.powered) end),
     }
     awful.tooltip {
         objects = { w },
         timer_function = function()
             if not bt.adapter then return "No Bluetooth adapter" end
-            if not bt.powered then return "Bluetooth off\n\nLeft click: menu   Right click: turn on" end
+            if not bt.powered then return "Bluetooth off\n\nLeft click: turn on   Right click: menu" end
             local lines = { "Bluetooth on" }
             local conn = bt_connected()
             if #conn == 0 then lines[#lines + 1] = "No devices connected" end
@@ -318,7 +318,7 @@ function M.bluetooth()
                 lines[#lines + 1] = "● " .. d.name .. (d.battery and string.format("  (%d%%)", d.battery) or "")
             end
             lines[#lines + 1] = ""
-            lines[#lines + 1] = "Left click: devices   Right click: turn off"
+            lines[#lines + 1] = "Left click: turn off   Right click: devices"
             return table.concat(lines, "\n")
         end,
     }

@@ -26,6 +26,7 @@ local cfg = {
     max_items = 450,
     preview   = 55,     -- chars shown per row (rows also ellipsize to width)
     rows      = 14,     -- visible rows
+    wheel_step = 3,     -- rows per mouse-wheel notch (moves the view, not the selection)
     width     = dpi(560),
     cycle_timeout = 4,  -- s of Alt+1/Alt+3 idleness before the snapshot resets
 }
@@ -118,7 +119,32 @@ end
 
 -- Decode an image entry to a PNG file once, then hand back its path.
 local thumb_pending = {}
-local thumb_surf = setmetatable({}, { __mode = "v" })   -- path -> surface
+local thumb_surf = {}   -- path -> small pre-scaled surface (false = unreadable)
+local THUMB_W, THUMB_H = dpi(96), dpi(36)
+-- Full-size screenshots (1920x1200…) were decoded on every render and scaled
+-- on every frame; keep one small copy per entry instead.
+local function load_thumb(path)
+    if thumb_surf[path] ~= nil then return thumb_surf[path] end
+    local src = gears.surface.load_uncached_silently(path, false)
+    local small = false
+    if src then
+        local cairo = require("lgi").cairo
+        local sw, sh = gears.surface.get_size(src)
+        if sw > 0 and sh > 0 then
+            local k = math.min(THUMB_W / sw, THUMB_H / sh, 1)
+            local w, h = math.max(1, math.floor(sw * k)), math.max(1, math.floor(sh * k))
+            small = cairo.ImageSurface.create(cairo.Format.ARGB32, w, h)
+            local cr = cairo.Context(small)
+            cr:scale(k, k)
+            cr:set_source_surface(src, 0, 0)
+            cr:get_source():set_filter(cairo.Filter.GOOD)
+            cr:paint()
+        end
+        if src.finish then src:finish() end
+    end
+    thumb_surf[path] = small
+    return small
+end
 local function with_thumb(item, cb)
     local path = THUMBS .. "/" .. item.id .. "." .. item.mime
     if gears.filesystem.file_readable(path) then return cb(path) end
@@ -166,6 +192,7 @@ local function apply_filter()
         if q == "" or it.key:find(q, 1, true) then shown[#shown + 1] = it end
     end
     state.shown = shown
+    row_cache = {}
     state.sel, state.top = math.min(math.max(state.sel, 1), math.max(#shown, 1)), 1
 end
 
@@ -216,7 +243,32 @@ local function choose(item)
     copy(item)
 end
 
+local row_index = setmetatable({}, { __mode = "k" })   -- row widget -> item index (current render)
+local row_cache = {}     -- item -> row widget, valid until the shown list changes
+local counter_tb         -- "sel / n" textbox of the current render
+
+local function counter_markup()
+    local n = #state.shown
+    return string.format('<span color="%s">%d / %d</span>', C.label, n == 0 and 0 or state.sel, n)
+end
+
+-- Move the highlight without rebuilding anything.
+local function select_index(i)
+    if i == state.sel then return end
+    local old = state.shown[state.sel] and row_cache[state.shown[state.sel]]
+    if old then old.bg = nil end
+    state.sel = i
+    local new = state.shown[i] and row_cache[state.shown[i]]
+    if new then new.bg = C.sel end
+    if counter_tb then counter_tb.markup = counter_markup() end
+end
+
 local function make_row(item, index, selected)
+    local cached = row_cache[item]
+    if cached then
+        cached.bg = selected and C.sel or nil
+        return cached
+    end
     local content
     if item.image then
         local img = wibox.widget {
@@ -226,12 +278,7 @@ local function make_row(item, index, selected)
             halign        = "left",
             widget        = wibox.widget.imagebox,
         }
-        with_thumb(item, function(path)
-            if not thumb_surf[path] then
-                thumb_surf[path] = gears.surface.load_uncached_silently(path, false) or false
-            end
-            img.image = thumb_surf[path] or nil
-        end)
+        with_thumb(item, function(path) img.image = load_thumb(path) or nil end)
         content = wibox.widget {
             img,
             {
@@ -271,14 +318,11 @@ local function make_row(item, index, selected)
         shape  = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(4)) end,
         widget = wibox.container.background,
     }
+    row_index[row] = index
+    row_cache[item] = row
     -- Hover moves the selection (enter only fires on pointer motion, so the
     -- rebuild below can't loop; keyboard scrolling isn't hijacked by a still mouse).
-    row:connect_signal("mouse::enter", function()
-        if state.sel ~= index then
-            state.sel = index
-            render()
-        end
-    end)
+    row:connect_signal("mouse::enter", function() select_index(index) end)
     row:buttons(gears.table.join(
         awful.button({}, 1, function() choose(item) end),
         awful.button({}, 3, function() delete(item, function()
@@ -292,20 +336,127 @@ end
 local function move(delta)
     local n = #state.shown
     if n == 0 then return end
-    state.sel = math.min(math.max(state.sel + delta, 1), n)
+    local sel = math.min(math.max(state.sel + delta, 1), n)
+    -- keyboard: scroll just enough to keep the selection visible
+    local top = state.top
+    if sel < top then top = sel end
+    if sel >= top + cfg.rows then top = sel - cfg.rows + 1 end
+    if top == state.top then return select_index(sel) end
+    state.sel, state.top = sel, top
     render()
+end
+
+-- Scrollbar: only the visible window of rows is built, so the bar is drawn
+-- from widgets (Clay never runs custom :draw): spacer / thumb / spacer with
+-- forced heights. Track height = height of the rows actually shown.
+local ROW_TEXT_H, ROW_IMG_H, ROW_GAP = dpi(20) + dpi(6), dpi(36) + dpi(6), dpi(1)
+local SB_W, SB_MIN = dpi(6), dpi(24)
+local sb_drag   -- { y0, top0, per_px } while dragging the thumb
+local pick_under_pointer
+
+-- Scrolling (wheel / scrollbar) moves only the view; the selection then goes
+-- to the row under the pointer (if any), never dragged along by the scroll.
+-- Runs once scrolling settles: the layout must be refreshed first, or
+-- find_widgets answers from the previous frame (stale row under the pointer).
+local pick_timer
+local function pick_now()
+    if not (popup and popup.visible) or sb_drag then return end
+    local m, bw = mouse.coords(), popup.border_width or 0
+    local x, y = m.x - popup.x - bw, m.y - popup.y - bw
+    if x < 0 or y < 0 or x >= popup.width or y >= popup.height then return end
+    for _, f in ipairs(popup:find_widgets(x, y) or {}) do
+        local idx = row_index[f.widget]
+        if idx and idx >= state.top and idx < state.top + cfg.rows then
+            select_index(idx)
+            return
+        end
+    end
+end
+pick_under_pointer = function()
+    if pick_timer then pick_timer:again() return end
+    pick_timer = gears.timer { timeout = 0.05, single_shot = true, autostart = true,
+        callback = pick_now }
+end
+M._pick = function() pick_under_pointer() end   -- test hook
+
+local set_top
+local scroll_pending = false
+M._scroll = function(d) set_top(state.top + d) end   -- test hook
+set_top = function(top)
+    local n = #state.shown
+    top = math.max(1, math.min(math.floor(top + 0.5), math.max(1, n - cfg.rows + 1)))
+    if top == state.top then return end
+    state.top = top
+    if scroll_pending then return end
+    scroll_pending = true
+    gears.timer.delayed_call(function()
+        scroll_pending = false
+        render()
+        pick_under_pointer()
+    end)
+end
+
+local function scrollbar(n, last)
+    local h = 0
+    for i = state.top, last do
+        h = h + (state.shown[i].image and ROW_IMG_H or ROW_TEXT_H) + (i > state.top and ROW_GAP or 0)
+    end
+    local span = n - cfg.rows                       -- > 0 here
+    local th   = math.max(SB_MIN, math.floor(h * cfg.rows / n))
+    local free = math.max(h - th, 0)
+    local y    = math.floor(free * (state.top - 1) / span + 0.5)
+    local rr   = function(cr, w, hh) gears.shape.rounded_rect(cr, w, hh, SB_W / 2) end
+    local above = wibox.widget { forced_height = y, forced_width = SB_W, widget = wibox.container.background }
+    local below = wibox.widget { forced_height = free - y, forced_width = SB_W, widget = wibox.container.background }
+    local thumb = wibox.widget {
+        forced_height = th, forced_width = SB_W, shape = rr,
+        bg = sb_drag and C.accent or C.label, widget = wibox.container.background,
+    }
+    above:buttons(awful.button({}, 1, function() set_top(state.top - cfg.rows) end))
+    below:buttons(awful.button({}, 1, function() set_top(state.top + cfg.rows) end))
+    thumb:connect_signal("mouse::enter", function() if not sb_drag then thumb.bg = C.value end end)
+    thumb:connect_signal("mouse::leave", function() if not sb_drag then thumb.bg = C.label end end)
+    thumb:buttons(awful.button({}, 1, function()
+        if free <= 0 then return end
+        sb_drag = { y0 = mouse.coords().y, top0 = state.top, per_px = span / free }
+        render()
+        mousegrabber.run(function(m)
+            if not m.buttons[1] or not (popup and popup.visible) then
+                sb_drag = nil
+                render()
+                pick_under_pointer()
+                return false
+            end
+            set_top(sb_drag.top0 + (m.y - sb_drag.y0) * sb_drag.per_px)
+            return true
+        end, "sb_v_double_arrow")
+    end))
+    return wibox.widget {
+        { above, thumb, below, layout = wibox.layout.fixed.vertical },
+        bg = C.sel, shape = rr, forced_width = SB_W, widget = wibox.container.background,
+    }
 end
 
 render = function()
     if not popup then return end
     local n = #state.shown
-    if state.sel < state.top then state.top = state.sel end
-    if state.sel >= state.top + cfg.rows then state.top = state.sel - cfg.rows + 1 end
+    state.top = math.max(1, math.min(state.top, math.max(1, n - cfg.rows + 1)))
 
     local list = wibox.layout.fixed.vertical()
     list.spacing = dpi(1)
-    for i = state.top, math.min(n, state.top + cfg.rows - 1) do
+    local last = math.min(n, state.top + cfg.rows - 1)
+    for i = state.top, last do
         list:add(make_row(state.shown[i], i, i == state.sel))
+    end
+    local body = list
+    if n > cfg.rows then
+        body = wibox.widget {
+            { list, strategy = "exact", width = cfg.width - dpi(20) - SB_W - dpi(6),
+              widget = wibox.container.constraint },
+            { scrollbar(n, last), valign = "top", widget = wibox.container.place },
+            spacing = dpi(6),
+            layout  = wibox.layout.fixed.horizontal,
+        }
     end
     if n == 0 then
         list:add(wibox.widget {
@@ -318,6 +469,7 @@ render = function()
     local query = state.query == ""
         and string.format('<span color="%s">Type to search…</span>', C.label)
         or  string.format('<span color="%s">%s</span>▏', C.match, esc(state.query))
+    counter_tb = wibox.widget { markup = counter_markup(), widget = wibox.widget.textbox }
     popup.widget = wibox.widget {
         {
             {
@@ -326,18 +478,14 @@ render = function()
                     widget = wibox.widget.textbox,
                 },
                 nil,
-                {
-                    markup = string.format('<span color="%s">%d / %d</span>', C.label,
-                        n == 0 and 0 or state.sel, n),
-                    widget = wibox.widget.textbox,
-                },
+                counter_tb,
                 layout = wibox.layout.align.horizontal,
             },
             {
                 orientation = "horizontal", forced_height = dpi(9),
                 color = C.sel, thickness = dpi(1), widget = wibox.widget.separator,
             },
-            list,
+            body,
             {
                 markup = string.format('<span color="%s" size="small">↵ copy · Del remove · Ctrl+U clear · Esc close</span>', C.label),
                 align  = "center",
@@ -407,8 +555,8 @@ function M.toggle()
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
         popup:buttons(gears.table.join(
-            awful.button({}, 4, function() move(-1) end),
-            awful.button({}, 5, function() move(1) end)
+            awful.button({}, 4, function() set_top(state.top - cfg.wheel_step) end),
+            awful.button({}, 5, function() set_top(state.top + cfg.wheel_step) end)
         ))
     end
     state.query, state.sel, state.top = "", 1, 1

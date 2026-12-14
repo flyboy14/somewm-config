@@ -6,7 +6,7 @@
 --
 -- Lists NetworkManager WireGuard (and other VPN) connections. Picking one
 -- deactivates the other VPNs first (two VPNs routing the same subnets would clash).
--- Left click: menu   Right click: refresh public IP
+-- Left/right click: menu
 local awful     = require("awful")
 local gears     = require("gears")
 local wibox     = require("wibox")
@@ -228,7 +228,7 @@ function M._tooltip(w)
             if state.org then lines[#lines + 1] = "Network    " .. state.org end
             if state.ip_time then lines[#lines + 1] = "Checked    " .. os.date("%H:%M:%S", state.ip_time) end
             lines[#lines + 1] = ""
-            lines[#lines + 1] = "Left click: switch VPN   Right click: refresh IP"
+            lines[#lines + 1] = "Click: switch VPN"
             return table.concat(lines, "\n")
         end,
     }
@@ -254,7 +254,7 @@ function M.ip_widget()
     state.ip_widgets[w] = true
     w:buttons {
         awful.button({}, 1, function() show_menu() end),
-        awful.button({}, 3, M.refresh_ip),
+        awful.button({}, 3, function() show_menu() end),
     }
     M._tooltip(w)
     start()
