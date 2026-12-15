@@ -249,6 +249,9 @@ require("weather").setup {}
 -- Claude assistant: bar icon (status), quick-ask popup, session jumper (claude.lua)
 local claude = require("claude")
 claude.setup { terminal = terminal, cwd = os.getenv("HOME") .. "/claude" }
+-- ChatGPT: plan limits, quick-ask popup and Codex sessions (chatgpt.lua)
+local chatgpt = require("chatgpt")
+chatgpt.setup { terminal = terminal, cwd = os.getenv("HOME") .. "/claude" }
 
 -- ============================================================
 -- User customization (uncomment to enable)
@@ -740,6 +743,7 @@ screen.connect_signal("request::desktop_decoration", function(s)
             {
                 layout = wibox.layout.fixed.horizontal,
                 spacing = dpi(10),
+                ui.hover(chatgpt.widget(), { inset = 3, pad = 3, key = "chatgpt" }),
                 ui.hover(claude.widget(), { inset = 3, pad = 3, key = "claude" }),
                 {   -- each tray icon gets a hover highlight (traystyle.hoverable)
                     require("traystyle").hoverable(wibox.widget { base_size = dpi(16), widget = wibox.widget.systray }),
@@ -840,6 +844,8 @@ awful.keyboard.append_global_keybindings({
 awful.keyboard.append_global_keybindings({
     awful.key({ modkey }, "a", function() claude.toggle() end,
         { description = "Claude quick ask", group = "launcher" }),
+    awful.key({ modkey }, "g", function() chatgpt.toggle() end,
+        { description = "ChatGPT quick ask", group = "launcher" }),
     -- native launcher (launcher.lua); launch() calls note_launch itself.
     awful.key({ "Mod1" }, "F2", function() require("launcher").toggle() end,
         { description = "app launcher", group = "launcher" }),

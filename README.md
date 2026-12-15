@@ -33,6 +33,8 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | `barwidgets.lua` | Clock panel (notification history with a DND toggle, Privacy card, calendar, world clocks), CPU/RAM/disk, notification banners |
 | `sharedetect.lua` | Privacy indicators in the clock: red screen-share, mic and camera icons while they're in use (a grey crossed mic when the mic is captured but muted). Screen sharing turns Do Not Disturb on (and off again, unless you'd set it yourself). The clock panel's Privacy card has Stop sharing, mic Mute and Show app buttons |
 | `claude.lua` + `claude-usage.sh` | [Claude Code](https://claude.com/claude-code) widget: session states (busy / waiting / idle), alerts, quick-ask popup (`claude -p`), jump to a session's terminal, today's token usage with a rough USD estimate at API prices |
+| `chatgpt.lua` + `chatgpt-status.py` | ChatGPT plan widget through the [Codex CLI](https://github.com/openai/codex): used share of the plan limits, Codex sessions (jump / resume / rename), quick-ask popup (`codex exec`) |
+| `askpopup.lua` | Quick-ask window shared by the two above |
 | `weather.lua` | Open-Meteo weather in the clock and the panel |
 | `vpn.lua` | NetworkManager VPN switcher + public IP and flag |
 | `netwidgets.lua` | Wi-Fi and Bluetooth icons with menus (nmcli, BlueZ over D-Bus) |
@@ -112,6 +114,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | Win+N / B / L / S / Z / P / J … | Run-or-raise: Firefox, qutebrowser, VS Code, Slack, Telegram, 1Password, Tidal … |
 | Alt+F2 / Win+R | App launcher (`launcher.lua`) / run prompt in the bar |
 | Win+A | Claude quick ask |
+| Win+G | ChatGPT quick ask |
 | Win+X | Notifications + calendar |
 | Alt+F3 | Clipboard history |
 | Print / Shift+Print / Ctrl+Print | Screenshot: full → clipboard / flameshot editor / area → file + clipboard |
@@ -148,7 +151,7 @@ Core: `somewm-git`, `lua-lgi`, `luajit`, `jq`, `curl`, `imagemagick`,
 `power-profiles-daemon` or `tuned-ppd`, `playerctl`, `psmisc` (`fuser`, camera
 indicator), `dbus` (`dbus-monitor`, screen-share detection).
 
-Optional, per module: `flameshot` (screenshot editor), `claude-code` (Claude widget), GSConnect (phone),
+Optional, per module: `flameshot` (screenshot editor), `claude-code` (Claude widget), `openai-codex` (ChatGPT widget), GSConnect (phone),
 `pwvucontrol` (mixer), `tilix` (terminal), `1password`, `keepassxc`.
 
 ### Things to change for your setup
