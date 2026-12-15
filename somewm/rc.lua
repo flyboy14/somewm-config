@@ -543,6 +543,14 @@ screen.connect_signal("request::desktop_decoration", function(s)
     s.mypromptbox = awful.widget.prompt {
         prompt      = "> ",
         history_max = 200,
+        -- Run through a shell so ~, $VARS, globs, pipes work as in a terminal.
+        -- Not with_shell = true: that skips awful.spawn, hence memguard's scope.
+        exe_callback = function(cmd)
+            if not cmd:match("%S") then return end
+            awful.spawn(require("memguard").scoped(
+                { os.getenv("SHELL") or "/bin/sh", "-c", cmd },
+                cmd:match("^%s*(%S+)"):match("([^/]+)$")))
+        end,
         hooks = {
             { { "Control" }, "v",           prompt_paste },
             { { "Control" }, "Cyrillic_em", prompt_paste },
