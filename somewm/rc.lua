@@ -896,7 +896,11 @@ awful.keyboard.append_global_keybindings({
     -- name trips somewm's X11 pre-scan popup.
     awful.key({}, "Print", function() awful.spawn({ "flame" .. "shot", "full", "--clipboard" }) end,
         { description = "full screen → clipboard (screenshot editor)", group = "screenshot" }),
-    awful.key({ "Shift" }, "Print", function() awful.spawn({ "flame" .. "shot", "gui" }) end,
+    awful.key({ "Shift" }, "Print", function() 
+        -- portal file dialog: lives outside the editor's process, so it closes
+        -- at once even when the editor is slow to exit after saving
+        awful.spawn({ "env", "QT_QPA_PLATFORMTHEME=xdgdesktopportal", "flame" .. "shot", "gui" })
+    end,
         { description = "select area (screenshot editor)", group = "screenshot" }),
     awful.key({ "Control" }, "Print", function() take_screenshot("area", true) end,
         { description = "select area → ~/Pictures/Screenshots + clipboard", group = "screenshot" }),
@@ -1437,7 +1441,9 @@ ruled.client.connect_signal("request::rules", function()
     local SHOT_CLASS = "^" .. "flame" .. "shot" .. "$"
     ruled.client.append_rule {
         id         = "screenshot-overlay",
-        rule       = { class = SHOT_CLASS },
+        -- only the overlay itself (its title is the app name): the save dialog
+        -- and the settings window share the class and must stay normal windows
+        rule       = { class = SHOT_CLASS, name = SHOT_CLASS },
         properties = {
             floating = true, fullscreen = true, ontop = true, sticky = true,
             border_width = 0, titlebars_enabled = false,
@@ -1471,6 +1477,33 @@ ruled.client.connect_signal("request::rules", function()
                 end
             end)
         end,
+    }
+
+    -- File dialogs remember a near-fullscreen size: shrink those, then centre
+    -- and focus (the overlay that had the focus is gone by now).
+    local function dialog_fit(c)
+        local wa = c.screen.workarea
+        if c.width > wa.width * 0.8 or c.height > wa.height * 0.8 then
+            c:geometry { width = math.floor(wa.width * 0.6), height = math.floor(wa.height * 0.65) }
+        end
+        awful.placement.centered(c, { honor_workarea = true })
+        c:activate { context = "dialog", raise = true }
+    end
+
+    -- Its other windows (save dialog, settings): float centred.
+    ruled.client.append_rule {
+        id         = "screenshot-dialogs",
+        rule       = { class = SHOT_CLASS },
+        except     = { name = SHOT_CLASS },
+        properties = { floating = true, ontop = true },
+        callback   = dialog_fit,
+    }
+    -- "Save as" through the portal (see the Shift+Print binding): float too.
+    ruled.client.append_rule {
+        id         = "portal-dialogs",
+        rule       = { class = "^xdg%-desktop%-portal%-gtk$" },
+        properties = { floating = true, ontop = true },
+        callback   = dialog_fit,
     }
 
     -- While the overlay is up, anything else raised, mapped or made ontop is
