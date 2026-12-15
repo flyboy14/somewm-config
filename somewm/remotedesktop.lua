@@ -1,7 +1,7 @@
 -- Minimal org.gnome.Mutter.RemoteDesktop on the session bus, so GSConnect
 -- (KDE Connect protocol) can control this laptop from the phone: remote
--- mouse/touchpad, clicks, scrolling and keyboard input are replayed through
--- root.fake_input. GSConnect looks for this Mutter API on Wayland and falls
+-- mouse/touchpad, clicks and scrolling go through a virtual mouse
+-- (virtual-pointer.py), keyboard input through root.fake_input. GSConnect looks for this Mutter API on Wayland and falls
 -- back to Atspi (useless here) without it.
 --   require("remotedesktop").setup()
 -- Implements what GSConnect uses: CreateSession, Session.Start/Stop,
@@ -104,8 +104,39 @@ end
 ---------------------------------------------------------------- pointer
 local BUTTON = { [0x110] = 1, [0x111] = 3, [0x112] = 2, [0x113] = 8, [0x114] = 9 }
 
+-- virtual-pointer.py, started on first use. fake_input clicks lack the
+-- wl_pointer.frame apps wait for and skip click-to-focus; they are only the
+-- fallback when the helper cannot run.
+local vp, vp_in, vp_retry = nil, nil, 0
+
+local function vp_stop()
+    if vp_in then pcall(function() vp_in:close() end) end   -- EOF: helper exits
+    vp, vp_in = nil, nil
+end
+
+local function vp_send(fmt, ...)
+    if not vp_in then
+        if os.time() < vp_retry then return false end
+        vp_retry = os.time() + 10
+        local script = require("gears").filesystem.get_configuration_dir() .. "virtual-pointer.py"
+        local proc, err = Gio.Subprocess.new({ "python3", script }, { "STDIN_PIPE" })
+        if not proc then
+            require("gears").debug.print_warning("remotedesktop: virtual pointer: " .. tostring(err))
+            return false
+        end
+        vp, vp_in = proc, proc:get_stdin_pipe()
+    end
+    -- non-blocking: a stuck helper must never stall the compositor
+    local ok, n = pcall(function(line) return vp_in:write_nonblocking(line) end,
+        string.format(fmt, ...) .. "\n")
+    if ok and n and n > 0 then return true end
+    vp_stop()
+    return false
+end
+
 local function axis(ax, steps)
     if steps == 0 then return end
+    if vp_send("s %d %d", ax == 1 and 1 or 0, math.max(-10, math.min(10, steps))) then return end
     local b
     if ax == 1 then b = steps > 0 and 7 or 6       -- horizontal: right / left
     else b = steps > 0 and 5 or 4 end              -- vertical: down / up
@@ -152,6 +183,9 @@ local function session_call(id, method, p, invocation)
     elseif s.started then
         local ok, err = pcall(function()
             if method == "NotifyPointerMotionRelative" then
+                if vp_send("m %.3f %.3f", p[1] * cfg.pointer_scale, p[2] * cfg.pointer_scale) then
+                    return
+                end
                 acc_x = acc_x + p[1] * cfg.pointer_scale
                 acc_y = acc_y + p[2] * cfg.pointer_scale
                 local mx = acc_x >= 0 and math.floor(acc_x) or math.ceil(acc_x)
@@ -162,7 +196,7 @@ local function session_call(id, method, p, invocation)
                 root.fake_input("motion_notify", false, math.floor(p[2]), math.floor(p[3]))
             elseif method == "NotifyPointerButton" then
                 local b = BUTTON[p[1]]
-                if b then
+                if b and not vp_send("b %d %d", p[1], p[2] and 1 or 0) then
                     root.fake_input(p[2] and "button_press" or "button_release", b)
                     -- somewm's fake button events reach the app only with the
                     -- next pointer motion; a tap has none after its release.
@@ -234,6 +268,7 @@ function M.setup(args)
     -- hot reload: release everything so the new state can own the name again
     awesome.connect_signal("exit", function()
         for id in pairs(sessions) do close_session(id) end
+        vp_stop()
         if conn and reg_main then pcall(function() conn:unregister_object(reg_main) end) end
         if owner_id then pcall(Gio.bus_unown_name, owner_id) end
         conn, reg_main, owner_id = nil, nil, nil

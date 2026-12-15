@@ -46,7 +46,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | `wallpaper.lua` | Wallpaper picker (right-click the desktop) |
 | `drives.lua` | Removable drives: an eject icon while one is plugged in, with a menu to mount, open, unmount (LUKS-aware) |
 | `fileopen.lua` + `extras/bin/worker-open` | Opens folders in the running Worker file manager instead of a new window |
-| `gsconnect.lua` + `remotedesktop.lua` | GSConnect (KDE Connect) without GNOME Shell: phone battery, actions, clipboard sync, and remote input from the phone |
+| `gsconnect.lua` + `remotedesktop.lua` + `virtual-pointer.py` | GSConnect (KDE Connect) without GNOME Shell: phone battery, actions, clipboard sync, and remote input from the phone |
 | `dim.lua` | Darkens unfocused windows |
 | `barfade.lua` | See-through bars that turn solid when a window touches them |
 | `taskbarhide.lua` | Hides the bottom taskbar when the workspace has only one window |
