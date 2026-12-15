@@ -5,6 +5,7 @@
   chatgpt-status.py full     also account, plan limits and models (asks OpenAI)
   chatgpt-status.py poll     running sessions only, instant when there are none
   chatgpt-status.py rename ID NAME
+  chatgpt-status.py history  every closed session, as lines for sessionhistory.lua
 
   A  in|out|missing  plan                  signed in? Codex installed?
   L  used%  window minutes  reset (epoch)  one line per plan limit
@@ -137,6 +138,34 @@ def state(thread):
     return "idle"
 
 
+def list_all(conn):
+    """Every interactive thread, newest first (the list comes in pages)."""
+    found, cursor = [], None
+    while True:
+        r = ask(conn, [("thread/list", {"limit": 100, "sortKey": "updated_at", "cursor": cursor})])["thread/list"]
+        if r.get("error"):
+            raise OSError(r["error"].get("message"))
+        found += r.get("data") or []
+        cursor = r.get("nextCursor")
+        if not cursor:
+            return {"thread/list": {"data": found}}
+
+
+def prompts(path):
+    """What the user typed in a thread, from its transcript."""
+    found = []
+    try:
+        with open(path or "", errors="replace") as f:
+            for line in f:
+                if '"user_message"' in line:
+                    p = json.loads(line).get("payload") or {}
+                    if p.get("type") == "user_message" and p.get("message"):
+                        found.append(p["message"])
+    except (OSError, ValueError, AttributeError):
+        pass
+    return found
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     full = mode == "full"
@@ -155,13 +184,15 @@ def main():
         conn = None
         try:
             conn = kind()
-            res = ask(conn, calls)
+            res = list_all(conn) if mode == "history" else ask(conn, calls)
             break
         except OSError as e:
             err = e
         finally:
             if conn:
                 conn.close()
+    if res is None and mode == "history":
+        sys.exit(str(err))
     if res is None:
         return out("E", err)
 
@@ -192,8 +223,16 @@ def main():
         if t:
             used.add(t["id"])
         t = t or {}
-        out("S", pid, state(t), t.get("id"), cwd,
-            t.get("name") or t.get("preview", "")[:80] or "new session", t.get("updatedAt"))
+        if mode != "history":
+            out("S", pid, state(t), t.get("id"), cwd,
+                t.get("name") or t.get("preview", "")[:80] or "new session", t.get("updatedAt"))
+    if mode == "history":
+        for t in threads:
+            if t["id"] not in used:
+                asked = prompts(t.get("path")) or [t.get("preview") or "-"]
+                out(t["id"], t["updatedAt"], "v" if t.get("source") == "vscode" else "t", t["cwd"],
+                    t.get("name") or t.get("preview", "")[:80] or "untitled", asked[-1][:200], " ".join(asked)[:6000])
+        return
     for t in threads:
         if mode != "poll" and t["id"] not in used:
             out("R", t["id"], t["cwd"], t.get("name") or t.get("preview", "")[:80], t["updatedAt"])

@@ -251,8 +251,8 @@ local function plan_name() return st.plan and st.plan ~= "" and " " .. st.plan:g
 ---------------------------------------------------------------------------
 -- Actions
 ---------------------------------------------------------------------------
-local function open_terminal(cmd)
-    awful.spawn({ cfg.terminal, "--working-directory=" .. cfg.cwd, "-e", cmd })
+local function open_terminal(cmd, cwd)
+    awful.spawn({ cfg.terminal, "--working-directory=" .. (cwd or cfg.cwd), "-e", cmd })
 end
 
 local function jump(s)
@@ -296,6 +296,19 @@ else empty end]]
     end,
 }
 M.ask = ask.ask
+
+-- Closed sessions picker (the helper leaves running ones and quick asks out)
+local history
+function M.toggle_history()
+    ask.hide()
+    if st.account == "missing" then M.toggle_panel() return end
+    if panel then panel.visible = false end
+    history = history or require("sessionhistory").new {
+        title = "ChatGPT", terminal = cfg.terminal, helper = { "python3", "-I", HELPER, "history" },
+        command = function(id) return "codex resume " .. id end,
+    }
+    history.toggle()
+end
 
 -- Not usable yet: start the sign-in, or say what is missing
 function M.toggle(s)
@@ -438,7 +451,7 @@ panel_content = function()
         heading("Recent")
         for i = 1, math.min(cfg.recent, #st.recent) do
             local s = st.recent[i]
-            list:add(row(s, C.bg1, ago(s.at), C.idle, function() open_terminal("codex resume " .. s.id) end))
+            list:add(row(s, C.bg1, ago(s.at), C.idle, function() open_terminal("codex resume " .. s.id, s.cwd) end))
         end
         list:add(line())
     end
@@ -452,10 +465,11 @@ panel_content = function()
         buttons:add(button("Sign in", act(M.toggle), "Runs `codex login`, which opens your browser"))
     elseif st.account ~= "missing" then
         buttons:add(button("Quick ask", act(function() ask.toggle() end), "Mod4+g"))
-        buttons:add(button("New session", act(function() open_terminal("codex") end)))
+        buttons:add(button("New", act(function() open_terminal("codex") end), "New session in a terminal"))
         buttons:add(button("Continue last", act(function() open_terminal("codex resume --last") end)))
+        buttons:add(button("History", act(M.toggle_history), "Reopen any closed session (Mod4+Shift+g)"))
     end
-    buttons:add(button("chatgpt.com", act(function() awful.spawn({ "xdg-open", "https://chatgpt.com" }) end)))
+    buttons:add(button("Website", act(function() awful.spawn({ "xdg-open", "https://chatgpt.com" }) end), "chatgpt.com"))
     return wibox.widget {
         {
             {

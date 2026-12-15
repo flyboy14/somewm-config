@@ -844,8 +844,12 @@ awful.keyboard.append_global_keybindings({
 awful.keyboard.append_global_keybindings({
     awful.key({ modkey }, "a", function() claude.toggle() end,
         { description = "Claude quick ask", group = "launcher" }),
+    awful.key({ modkey, "Shift" }, "a", function() claude.toggle_history() end,
+        { description = "Claude session history", group = "launcher" }),
     awful.key({ modkey }, "g", function() chatgpt.toggle() end,
         { description = "ChatGPT quick ask", group = "launcher" }),
+    awful.key({ modkey, "Shift" }, "g", function() chatgpt.toggle_history() end,
+        { description = "ChatGPT session history", group = "launcher" }),
     -- native launcher (launcher.lua); launch() calls note_launch itself.
     awful.key({ "Mod1" }, "F2", function() require("launcher").toggle() end,
         { description = "app launcher", group = "launcher" }),

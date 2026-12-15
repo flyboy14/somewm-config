@@ -11,6 +11,8 @@
 --   badge left           jump to the waiting session (none waiting: panel)
 --   middle click         new interactive `claude` in a terminal
 --   right click          live sessions panel → click a row to jump, ✎ to rename
+--                        "History" there / Mod4+Shift+a: reopen any closed
+--                        session (sessionhistory.lua)
 --   scroll               cycle through sessions (jumps to each)
 --
 --   Alerts: a bubble under the widget says "Needs you" when a session starts
@@ -793,6 +795,24 @@ else empty end]]
 }
 M.toggle, M.ask = ask.toggle, ask.ask
 
+-- Closed sessions picker; the running ones are in the panel already.
+local history
+function M.toggle_history()
+    ask.hide()
+    if panel then panel.visible = false end
+    history = history or require("sessionhistory").new {
+        title = "Claude", terminal = cfg.terminal,
+        helper = { "python3", "-I", gears.filesystem.get_configuration_dir() .. "claude-history.py" },
+        command = function(id) return "claude --resume " .. id end,
+        running = function()
+            local ids = {}
+            for _, s in ipairs(scan_sessions()) do if s.sid then ids[s.sid] = true end end
+            return ids
+        end,
+    }
+    history.toggle()
+end
+
 -- awesome.restart() is an in-process reload: drop the GIO directory monitor
 -- and the timers.
 awesome.connect_signal("exit", function()
@@ -964,6 +984,7 @@ local function panel_content()
                 button("Quick ask", act(function() M.toggle() end), "Mod4+a"),
                 button("New session", act(function() spawn_terminal("claude") end)),
                 button("Continue last", act(function() spawn_terminal("claude --continue") end)),
+                button("History", act(M.toggle_history), "Reopen any closed session (Mod4+Shift+a)"),
                 spacing = dpi(6),
                 layout  = wibox.layout.fixed.horizontal,
             },
