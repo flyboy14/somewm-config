@@ -1032,7 +1032,8 @@ awful.keyboard.append_global_keybindings({
 -- comes to the front (GNOME-like; Super+M undoes it).
 do
     local USER_SWITCH = { alt_tab = true, tasklist = true, run_or_raise = true,
-        ["key.unminimize"] = true, claude_session = true, launch_follow = true }
+        ["key.unminimize"] = true, claude_session = true, launch_follow = true,
+        app_open = true }
     local function covered_by_maximized(c)
         for _, o in ipairs(c.screen.clients) do
             if o ~= c and o:isvisible() and o.maximized and not o.minimized then return true end

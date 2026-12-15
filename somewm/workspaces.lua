@@ -325,6 +325,20 @@ local function tray_open_allowed()
     return tray_click and now() - tray_click.t <= M.tray_grace
 end
 
+-- Bring an allowed app request to the front. The compositor sends app requests
+-- without a raise hint, so letting them through only focuses the window UNDER
+-- whatever is on top (max layout). Re-activate with raise once the workspace
+-- switch settled; "app_open" also gets it over maximized windows (rc.lua).
+local brought   -- { t = seconds, c = client }: last window brought forward
+local function bring_forward(c)
+    brought = { t = now(), c = c }
+    if not c:isvisible() and c.first_tag then c.first_tag:view_only() end
+    c.minimized = false
+    gears.timer.delayed_call(function()
+        if c.valid then c:activate { context = "app_open", raise = true } end
+    end)
+end
+
 function M.setup()
     load_memory()
     hook_tray()
@@ -334,21 +348,20 @@ function M.setup()
         if context == "mouse_click" then last_click = { t = now(), c = c } end
         if APP_REQUEST[context] then
             if context == "startup" and M.launched(c) then return nil end
+            -- browsers send two requests per link: the second is the same open
+            if brought and brought.c == c and now() - brought.t <= 1 then return nil end
             if link_open_allowed(c) then
-                log_link(string.format("ALLOW %s %s (%s)", context, tostring(c.class),
+                log_link(string.format("ALLOW %s %s pid=%s (%s)", context, tostring(c.class), tostring(c.pid),
                     link_pending and "link opened" or string.format("click in %s %.1fs ago",
                         last_click.c.valid and tostring(last_click.c.class) or "?", now() - last_click.t)))
                 last_click = nil   -- one click = one link; link_pending just expires
-                -- (Firefox sends two requests per link: its own + the spawn token)
-                if not c:isvisible() and c.first_tag then c.first_tag:view_only() end
-                c.minimized = false
+                bring_forward(c)
                 return nil
             end
             if tray_open_allowed() then
                 log_link(string.format("ALLOW %s %s (tray click on %s %.1fs ago)", context,
                     tostring(c.class), tray_click.id, now() - tray_click.t))
-                if not c:isvisible() and c.first_tag then c.first_tag:view_only() end
-                c.minimized = false
+                bring_forward(c)
                 return nil
             end
             if is_link_handler(c) then
