@@ -10,7 +10,7 @@
 --                        follow-ups continue the same conversation)
 --   badge left           jump to the waiting session (none waiting: panel)
 --   middle click         new interactive `claude` in a terminal
---   right click          live sessions panel → click a row to jump
+--   right click          live sessions panel → click a row to jump, ✎ to rename
 --   scroll               cycle through sessions (jumps to each)
 --
 --   Alerts: a bubble under the widget says "Needs you" when a session starts
@@ -187,7 +187,6 @@ local function usage_lines()
     for _, m in ipairs(usage.models) do
         l[#l + 1] = string.format("  %-10s %6s  ≈ %s", (m.name:gsub("^claude%-", "")), fmt_tokens(fresh(m.c)), usd(m.c))
     end
-    l[#l + 1] = "$ = API list prices, not a plan bill"
     return l
 end
 
@@ -207,6 +206,46 @@ local function wait_detail(s)
         or json_str(obj, "tool") or json_str(obj, "type") or "input"
 end
 
+-- Renaming. The new title goes into the transcript as a "custom-title" line,
+-- which is how the VS Code extension renames: the running session adopts it on
+-- its next prompt, and /resume lists it. Until then the name is kept here
+-- (sid -> { at = ms, name }), also across reloads.
+local NAMES_FILE = HOME .. "/.cache/somewm/claude-names"
+local names = {}
+for sid, at, name in (read_file(NAMES_FILE) or ""):gmatch("([%x%-]+)\t(%d+)\t([^\n]+)") do
+    names[sid] = { at = tonumber(at), name = name }
+end
+
+local function save_names()
+    local f = io.open(NAMES_FILE, "w")
+    if not f then return end
+    for sid, n in pairs(names) do f:write(string.format("%s\t%.0f\t%s\n", sid, n.at, n.name)) end
+    f:close()
+end
+
+local function rename_session(sess, name)
+    name = name:gsub("%c", " "):match("^%s*(.-)%s*$")
+    if name == "" or name == sess.name or not sess.sid then return end
+    names[sess.sid] = { at = os.time() * 1000, name = name }
+    save_names()
+    local line = string.format('{"type":"custom-title","sessionId":"%s","customTitle":"%s"}',
+        sess.sid, (name:gsub('[\\"]', "\\%0")))
+    -- only an existing transcript: there is none before the first prompt
+    local root = HOME .. "/.claude/projects"
+    local ok, enum = pcall(function()
+        return lgi.Gio.File.new_for_path(root):enumerate_children("standard::name", 0)
+    end)
+    if not ok or not enum then return end
+    for info in function() return enum:next_file() end do
+        local path = string.format("%s/%s/%s.jsonl", root, info:get_name(), sess.sid)
+        if gears.filesystem.file_readable(path) then
+            local f = io.open(path, "a")
+            if f then f:write(line, "\n"); f:close() end
+        end
+    end
+    enum:close()
+end
+
 local function scan_sessions()
     local list = {}
     local ok, enum = pcall(function()
@@ -222,15 +261,25 @@ local function scan_sessions()
             local entry = json_str(s, "entrypoint")
             if json_str(s, "kind") == "interactive" then
                 local detail = wait_detail(s)
+                local title = json_str(s, "name") or ("session " .. pid)
+                local sid = json_str(s, "sessionId")
+                local own = sid and names[sid]
+                -- renamed inside Claude Code since: that name wins
+                if own and json_str(s, "nameSource") == "user"
+                    and (tonumber(s:match('"nameSince":(%d+)')) or 0) > own.at then
+                    names[sid], own = nil, nil
+                    save_names()
+                end
                 list[#list + 1] = {
                     pid     = tonumber(pid),
-                    name    = json_str(s, "name") or ("session " .. pid),
+                    name    = own and own.name or title,
+                    title   = title,   -- what Claude Code itself calls it (window title)
                     status  = json_str(s, "status") or "?",
                     cwd     = json_str(s, "cwd") or "",
                     waiting = detail ~= nil,
                     detail  = detail,
                     since   = tonumber(s:match('"statusUpdatedAt":(%d+)')),
-                    sid     = json_str(s, "sessionId"),
+                    sid     = sid,
                     vscode  = entry ~= nil and entry:find("vscode", 1, true) ~= nil,
                 }
             end
@@ -244,6 +293,18 @@ end
 local function session_state(sess)
     if sess.waiting or (sess.status ~= "busy" and sess.status ~= "idle") then return "wait" end
     return sess.status == "busy" and "busy" or "idle"
+end
+
+-- waiting first, then working, then idle
+local STATE_ORDER = { wait = 1, busy = 2, idle = 3 }
+local function by_state(list)
+    local l = gears.table.clone(list, false)
+    table.sort(l, function(a, b)
+        local oa, ob = STATE_ORDER[session_state(a)], STATE_ORDER[session_state(b)]
+        if oa ~= ob then return oa < ob end
+        return a.pid < b.pid
+    end)
+    return l
 end
 
 local function all_sessions()
@@ -301,7 +362,7 @@ end
 local function client_for_session(sess)
     if sess.vscode then return vscode_client(sess) end
     for _, c in ipairs(client.get()) do
-        if c.name and sess.name ~= "" and c.name:find(sess.name, 1, true) then return c end
+        if c.name and sess.title ~= "" and c.name:find(sess.title, 1, true) then return c end
     end
     local by_pid = {}
     for _, c in ipairs(client.get()) do if c.pid then by_pid[c.pid] = c end end
@@ -671,6 +732,30 @@ local function button(label, fn, tip)
     w:buttons { awful.button({}, 1, fn) }
     if tip then awful.tooltip { objects = { w }, text = tip } end
     return w
+end
+
+-- Terminal sessions and VS Code sessions, each group closed by a horizontal
+-- line (the last one sets off the token usage). row(sess) makes a session's widget.
+local function session_groups(row, indent)
+    local list = wibox.widget { spacing = dpi(2), layout = wibox.layout.fixed.vertical }
+    for _, k in ipairs { { "Terminal", sessions }, { "VS Code", vscode_sessions } } do
+        if #k[2] > 0 then
+            list:add(wibox.widget {
+                {
+                    markup = string.format('<span foreground="%s" size="small">%s · %d</span>', C.idle, k[1], #k[2]),
+                    widget = wibox.widget.textbox,
+                },
+                left = indent, widget = wibox.container.margin,
+            })
+            for _, s in ipairs(by_state(k[2])) do list:add(row(s)) end
+            local last = k[2] == vscode_sessions or #vscode_sessions == 0
+            list:add(wibox.widget {
+                { bg = C.idle, forced_height = math.max(1, dpi(1)), widget = wibox.container.background },
+                top = dpi(4), bottom = last and 0 or dpi(4), widget = wibox.container.margin,
+            })
+        end
+    end
+    return #list.children > 0 and list or nil
 end
 
 ---------------------------------------------------------------------------
@@ -1230,6 +1315,50 @@ end
 local STATE_COLOR = { wait = "wait", busy = "busy", idle = "idle" }
 local STATE_WORD  = { wait = "needs you", busy = "working", idle = "idle" }
 
+local pencils = {}   -- colour -> icon
+local function pencil(color)
+    pencils[color] = pencils[color] or gears.color.recolor_image(gears.surface.load_uncached(
+        gears.filesystem.get_configuration_dir() .. "icons/pencil.svg"), color)
+    return pencils[color]
+end
+
+local renaming = nil      -- { sid, box } while a name is being edited
+local keep_open = false   -- Esc just ended an edit: it must not close the panel too
+
+local function stop_rename()
+    if not renaming then return end
+    renaming = nil
+    awful.keygrabber.stop()
+end
+
+local function start_rename(sess)
+    stop_rename()
+    renaming = { sid = sess.sid, box = wibox.widget.textbox() }
+    local this = renaming
+    panel.widget = M._panel_content()
+    awful.prompt.run {
+        textbox      = this.box,
+        text         = sess.name,
+        bg_cursor    = C.accent,
+        exe_callback = function(name) rename_session(sess, name) end,
+        keypressed_callback = function(_, key)
+            if key == "Escape" then
+                keep_open = true
+                gears.timer.start_new(0.2, function() keep_open = false; return false end)
+            end
+        end,
+        done_callback = function()
+            if renaming == this then renaming = nil end
+            if panel.visible then refresh_sessions() end
+        end,
+    }
+end
+
+-- clicking a window ends the edit, otherwise typing would still land in it
+client.connect_signal("button::press", function()
+    if renaming then panel.visible = false end
+end)
+
 local function panel_row(sess)
     local st = session_state(sess)
     local col = C[STATE_COLOR[st]]
@@ -1242,39 +1371,59 @@ local function panel_row(sess)
     local meta = STATE_WORD[st] .. (sess.since and (" · " .. duration(sess.since)) or "")
     local sc = usage and sess.sid and usage.sess[sess.sid]
     if sc then meta = meta .. " · " .. fmt_tokens(fresh(sc)) .. " tok · " .. usd(sc) end
+    local editing = renaming and renaming.sid == sess.sid
     local lines = {
         {
             {
                 { markup = string.format('<span foreground="%s">●</span>', col), widget = wibox.widget.textbox },
                 right = dpi(8), widget = wibox.container.margin,
             },
-            {
+            editing and renaming.box or {
                 markup = string.format('<span foreground="%s">%s</span>', C.fg, esc(sess.name)),
                 ellipsize = "end", widget = wibox.widget.textbox,
             },
-            small(meta, st == "idle" and C.idle or col),
+            not editing and small(meta, st == "idle" and C.idle or col) or nil,
             spacing = dpi(8),
             layout  = wibox.layout.align.horizontal,
         },
-        small(short_path(sess.cwd) .. (sess.vscode and "  ·  VS Code" or "")),
+        small(editing and "Enter = save · Esc = cancel" or short_path(sess.cwd)),
         spacing = dpi(1),
         layout  = wibox.layout.fixed.vertical,
     }
     if st == "wait" and sess.detail then
         table.insert(lines, 3, small("waiting: " .. sess.detail, C.wait))
     end
+    -- the pencil sits beside the clickable part, so it never triggers a jump
+    local body = wibox.widget {
+        lines,
+        left = dpi(10), right = dpi(4), top = dpi(6), bottom = dpi(6),
+        widget = wibox.container.margin,
+    }
+    local pen
+    if sess.sid and not editing then
+        local icon = wibox.widget {
+            forced_width = dpi(14), forced_height = dpi(14), valign = "center",
+            widget = wibox.widget.imagebox,
+        }
+        local function paint(color) icon.image = pencil(color) end
+        paint(C.idle)
+        pen = wibox.widget {
+            { icon, valign = "center", widget = wibox.container.place },
+            left = dpi(6), right = dpi(10), widget = wibox.container.margin,
+        }
+        pen:connect_signal("mouse::enter", function() paint(C.accent) end)
+        pen:connect_signal("mouse::leave", function() paint(C.idle) end)
+        pen:buttons { awful.button({}, 1, function() start_rename(sess) end) }
+    end
     local row = wibox.widget {
-        {
-            lines,
-            left = dpi(10), right = dpi(10), top = dpi(6), bottom = dpi(6),
-            widget = wibox.container.margin,
-        },
+        { nil, body, pen, layout = wibox.layout.align.horizontal },
         shape  = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(6)) end,
         widget = wibox.container.background,
     }
     row:connect_signal("mouse::enter", function() row.bg = C.bg1 end)
     row:connect_signal("mouse::leave", function() row.bg = nil end)
-    row:buttons {
+    if editing then return row end
+    body:buttons {
         awful.button({}, 1, function()
             panel.visible = false
             jump_to(sess)
@@ -1293,23 +1442,10 @@ local function panel_content()
     local head = string.format('<span foreground="%s" size="small">%d session%s · %d working · %d waiting</span>',
         C.idle, total, total == 1 and "" or "s", busy, wait)
     local usage_text = table.concat(usage_lines(), "\n")
-    local list = wibox.widget { spacing = dpi(2), layout = wibox.layout.fixed.vertical }
-    -- waiting first, then working, then idle
-    local order = { wait = 1, busy = 2, idle = 3 }
-    local all = all_sessions()
-    table.sort(all, function(a, b)
-        local oa, ob = order[session_state(a)], order[session_state(b)]
-        if oa ~= ob then return oa < ob end
-        if a.vscode ~= b.vscode then return not a.vscode end
-        return a.pid < b.pid
-    end)
-    for _, s in ipairs(all) do list:add(panel_row(s)) end
-    if total == 0 then
-        list:add(wibox.widget {
-            markup = string.format('<span foreground="%s">No Claude Code sessions running</span>', C.idle),
-            align = "center", widget = wibox.widget.textbox,
-        })
-    end
+    local list = session_groups(panel_row, dpi(10)) or wibox.widget {
+        markup = string.format('<span foreground="%s">No Claude Code sessions running</span>', C.idle),
+        align = "center", widget = wibox.widget.textbox,
+    }
     local function act(fn) return function() panel.visible = false; fn() end end
     return wibox.widget {
         {
@@ -1346,8 +1482,11 @@ local function panel_content()
     }
 end
 
+M._panel_content = panel_content
+
 panel_render = function()
-    if panel then panel.widget = panel_content() end
+    if not panel or renaming then return end   -- a redraw would drop the text being typed
+    panel.widget = panel_content()
 end
 
 function M.toggle_panel()
@@ -1363,7 +1502,15 @@ function M.toggle_panel()
             border_color  = C.accent,
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
-        panel:connect_signal("mouse::leave", function() panel.visible = false end)
+        panel:connect_signal("mouse::leave", function()
+            if not renaming then panel.visible = false end
+        end)
+        panel:connect_signal("property::visible", function()
+            if not panel.visible then stop_rename() end
+        end)
+        require("escclose").register(panel, function()
+            if not keep_open then panel.visible = false end
+        end)
         require("ui").track(panel, "claude")
     end
     if panel.visible then panel.visible = false return end
@@ -1374,7 +1521,7 @@ function M.toggle_panel()
     local width = cfg.panel_width + 2 * bw
     local x = mouse.coords().x - math.floor(width / 2)
     panel.screen = s
-    panel.widget = panel_content()
+    panel_render()
     panel.x = math.max(wa.x + dpi(6), math.min(x, wa.x + wa.width - width - dpi(6)))
     panel.y = wa.y + dpi(6)
     panel.visible = true
@@ -1432,21 +1579,28 @@ function M.widget()
         awful.button({}, 4, function() cycle(-1) end),
         awful.button({}, 5, function() cycle(1) end),
     }
-    awful.tooltip {
+    -- session list above the tooltip's own text (token usage)
+    local tip_rows = wibox.widget { layout = wibox.layout.fixed.vertical }
+    local tip = awful.tooltip {
         objects = { w },
         timer_function = function()
-            local lines = {}
-            for _, s in ipairs(all_sessions()) do
+            tip_rows:reset()
+            tip_rows:add(session_groups(function(s)
                 local st = session_state(s)
-                lines[#lines + 1] = string.format("%-9s %s%s", STATE_WORD[st], s.name,
-                    s.vscode and "  (VS Code)" or "")
-            end
-            if #lines == 0 then lines[1] = "No Claude Code sessions" end
-            lines[#lines + 1] = ""
-            for _, l in ipairs(usage_lines()) do lines[#lines + 1] = l end
-            return esc(table.concat(lines, "\n"))   -- set as markup
+                return wibox.widget {
+                    markup = string.format('<span foreground="%s">●</span> %s%s', C[STATE_COLOR[st]], esc(s.name),
+                        st == "idle" and "" or string.format('  <span foreground="%s">%s</span>',
+                            C[STATE_COLOR[st]], STATE_WORD[st])),
+                    widget = wibox.widget.textbox,
+                }
+            end, 0) or wibox.widget { text = "No Claude Code sessions", widget = wibox.widget.textbox })
+            return esc(table.concat(usage_lines(), "\n"))   -- set as markup
         end,
     }
+    tip.marginbox.widget = wibox.widget {
+        tip_rows, tip.textbox, spacing = dpi(8), layout = wibox.layout.fixed.vertical,
+    }
+    M._tip = tip
     render_widgets()
     return w
 end
@@ -1471,6 +1625,8 @@ M._scroll = function(n) scroll(n) end
 M._anim = function() return anim.mode, anim.frame end
 M._notify = notify
 M.jump_to = jump_to
+M._start_rename = start_rename
+M._panel = function() return panel, renaming end
 M._client_for = client_for_session
 M._tilix_id = tilix_id
 
