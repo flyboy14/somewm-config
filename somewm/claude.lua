@@ -11,6 +11,7 @@
 --   badge left           jump to the waiting session (none waiting: panel)
 --   middle click         new interactive `claude` in a terminal
 --   right click          live sessions panel → click a row to jump, ✎ to rename
+--                        ⇄ there (Ctrl+O in History) continues a copy in ChatGPT
 --                        "History" there / Mod4+Shift+a: reopen any closed
 --                        session (sessionhistory.lua)
 --   scroll               cycle through sessions (jumps to each)
@@ -804,6 +805,7 @@ function M.toggle_history()
         title = "Claude", terminal = cfg.terminal,
         helper = { "python3", "-I", gears.filesystem.get_configuration_dir() .. "claude-history.py" },
         command = function(id) return "claude --resume " .. id end,
+        other = "ChatGPT", hand_over = function(id) require("chatgpt").from_claude(id) end,
         running = function()
             local ids = {}
             for _, s in ipairs(scan_sessions()) do if s.sid then ids[s.sid] = true end end
@@ -872,6 +874,8 @@ client.connect_signal("button::press", function()
     if renaming then panel.visible = false end
 end)
 
+local tip = awful.tooltip { text = "Continue a copy in ChatGPT (Codex)" }   -- on ⇄
+
 local function panel_row(sess)
     local st = session_state(sess)
     local col = C[STATE_COLOR[st]]
@@ -927,6 +931,14 @@ local function panel_row(sess)
         pen:connect_signal("mouse::enter", function() paint(C.accent) end)
         pen:connect_signal("mouse::leave", function() paint(C.idle) end)
         pen:buttons { awful.button({}, 1, function() start_rename(sess) end) }
+        local swap = wibox.widget { markup = string.format('<span foreground="%s">⇄</span>', C.idle),
+            widget = wibox.widget.textbox }
+        local swap_box = wibox.widget { swap, left = dpi(8), right = dpi(2), widget = wibox.container.margin }
+        swap_box:connect_signal("mouse::enter", function() swap.markup = string.format('<span foreground="%s">⇄</span>', C.accent) end)
+        swap_box:connect_signal("mouse::leave", function() swap.markup = string.format('<span foreground="%s">⇄</span>', C.idle) end)
+        swap_box:buttons { awful.button({}, 1, function() panel.visible = false; require("chatgpt").from_claude(sess.sid) end) }
+        tip:add_to_object(swap_box)
+        pen = wibox.widget { swap_box, pen, layout = wibox.layout.fixed.horizontal }
     end
     local row = wibox.widget {
         { nil, body, pen, layout = wibox.layout.align.horizontal },

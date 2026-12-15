@@ -3,6 +3,7 @@
 --
 --   type            filter by title, folder and anything you asked in it
 --   Enter / click   reopen in a terminal, in the session's own folder
+--   Ctrl+O / middle click  continue a copy in the other assistant
 --   Ctrl+C / right click   copy the resume command
 --   Up/Down, PgUp/PgDn, wheel   move · Ctrl+U clear · Esc close
 --
@@ -10,6 +11,7 @@
 --       title   = "Claude",
 --       helper  = { "claude-history.py" },     -- argv; prints the list as TSV
 --       command = function(id) return "claude --resume " .. id end,
+--       other   = "ChatGPT", hand_over = function(id) end,   -- Ctrl+O (optional)
 --       running = function() return { [id] = true } end,   -- left out (optional)
 --   }
 --   history.toggle()
@@ -124,6 +126,12 @@ local function copy(it)
     awful.spawn({ "wl-copy", "--", "cd " .. ui.shq(it.cwd) .. " && " .. command(it) })
 end
 
+local function hand_over(it)
+    if not it or not cfg.hand_over then return end
+    close()
+    cfg.hand_over(it.id)
+end
+
 local counter
 local function counter_markup()
     local n = #state.shown
@@ -183,6 +191,7 @@ local function make_row(it, i)
     end)
     row:buttons {
         awful.button({}, 1, function() open(it) end),
+        awful.button({}, 2, function() hand_over(it) end),
         awful.button({}, 3, function() copy(it) end),
     }
     return row
@@ -214,7 +223,8 @@ render = function()
             },
             { bg = P.bg1, forced_height = dpi(1), widget = wibox.container.background },
             list,
-            text(span(P.dim, "↵ reopen · Ctrl+C copy command · Ctrl+U clear · Esc close", true), { halign = "center" }),
+            text(span(P.dim, "↵ reopen · " .. (cfg.hand_over and "Ctrl+O continue in " .. cfg.other .. " · " or "")
+                .. "Ctrl+C copy command · Ctrl+U clear · Esc close", true), { halign = "center" }),
             spacing = dpi(8), layout = wibox.layout.fixed.vertical,
         },
         margins = dpi(10), widget = wibox.container.margin,
@@ -250,6 +260,7 @@ local function on_key(mods, key)
     if ctrl then
         if key == "u" then return search("") end
         if key == "c" then return copy(it) end
+        if key == "o" then return hand_over(it) end
         return
     end
     if key == "space" then key = " " end

@@ -6,6 +6,9 @@
   chatgpt-status.py poll     running sessions only, instant when there are none
   chatgpt-status.py rename ID NAME
   chatgpt-status.py history  every closed session, as lines for sessionhistory.lua
+  chatgpt-status.py import CLAUDE_ID   copy a Claude Code session into Codex
+  chatgpt-status.py export CODEX_ID    copy a Codex session into Claude Code
+                                       both print "OK new-id folder" or "E message"
 
   A  in|out|missing  plan                  signed in? Codex installed?
   L  used%  window minutes  reset (epoch)  one line per plan limit
@@ -17,9 +20,11 @@
 Talks JSON-RPC to Codex's background service when it runs (only that one knows
 whether a session is working or waiting), else to a short-lived app-server.
 """
-import base64, json, os, shutil, signal, socket, struct, subprocess, sys
+import base64, glob, hashlib, json, os, re, shutil, signal, socket, struct, subprocess, sys, uuid
+from datetime import datetime, timezone
 
 TIMEOUT = 15
+CLAUDE = os.path.expanduser("~/.claude/projects")
 HOME = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
 
 
@@ -166,11 +171,225 @@ def prompts(path):
     return found
 
 
+def connect(work):
+    """Run work(conn) on the background service, else on a spawned app-server."""
+    err = None
+    for kind in (Daemon, Spawned):
+        conn = None
+        try:
+            conn = kind()
+        except OSError as e:
+            err = e
+            continue
+        try:
+            return work(conn)
+        finally:
+            conn.close()
+    raise OSError(err)
+
+
+def call(conn, method, params):
+    r = ask(conn, [(method, params)])[method]
+    if r.get("error"):
+        raise OSError(r["error"].get("message"))
+    return r
+
+
+def import_claude(sid):
+    """Claude Code -> Codex, with Codex's own importer."""
+    paths = glob.glob(f"{CLAUDE}/*/{glob.escape(sid)}.jsonl")
+    if not paths:
+        raise OSError("this Claude session has no transcript yet")
+    path, cwd, custom, ai = paths[0], "", "", ""
+    folder = os.path.basename(os.path.dirname(path))
+    with open(path, errors="replace") as f:
+        for line in f:
+            if '"cwd"' not in line and "-title" not in line[:30]:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            custom, ai = d.get("customTitle") or custom, d.get("aiTitle") or ai
+            here = d.get("cwd") or ""
+            if here and (not cwd or re.sub(r"[^A-Za-z0-9]", "-", cwd) != folder):
+                cwd = here
+    title = custom or ai or None
+
+    def digest():
+        with open(path, "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()
+
+    def known(states):
+        """The thread made from this transcript, if it has its latest messages."""
+        try:
+            with open(HOME + "/external_agent_session_imports.json") as f:
+                return next((r["imported_thread_id"] for r in json.load(f)["records"]
+                             if r["source_path"] == path and r["content_sha256"] in states), None)
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def work(conn, path=path):
+        started = call(conn, "externalAgentConfig/import", {"migrationItems": [{
+            "itemType": "SESSIONS", "description": "Claude Code session", "cwd": None,
+            "details": {"sessions": [{"path": path, "cwd": cwd, "title": title}]}}]})
+        while True:
+            m = json.loads(conn.recv())
+            p = m.get("params") or {}
+            if m.get("method") == "externalAgentConfig/import/completed" and p.get("importId") == started["importId"]:
+                break
+        for r in p["itemTypeResults"]:
+            for bad in r["failures"]:
+                raise OSError(bad["message"])
+            for good in r["successes"]:
+                return good["target"]
+
+    before = digest()
+    tid = connect(work)
+    tid = known((before, digest()))
+    if not tid:
+        # Continued in Codex since the last import: Codex then keeps its thread
+        # and skips what is new in Claude. A copy under another name gives a
+        # second thread, so both continuations survive.
+        copy = f"{os.path.dirname(path)}/{uuid.uuid4()}.jsonl"
+        try:
+            shutil.copyfile(path, copy)
+            tid = connect(lambda conn: work(conn, copy))
+        finally:
+            if os.path.exists(copy):
+                os.remove(copy)
+    if not tid:
+        raise OSError("Codex did not import the session")
+    return tid, cwd
+
+
+def clip(s, n=4000):
+    s = (s or "").strip()
+    return s if len(s) <= n else s[:n // 2] + "\n[...]\n" + s[-n // 2:]
+
+
+def plain(v):
+    """Text of a message or tool payload: a string, or a list of text parts."""
+    if isinstance(v, list):
+        return "\n".join(plain(x) for x in v)
+    if isinstance(v, dict):
+        return v["text"] if isinstance(v.get("text"), str) else "[%s]" % v.get("type", "data")
+    return "" if v is None else str(v)
+
+
+def from_transcript(path):
+    """[(role, text, epoch)] from a Codex transcript, tool calls included (the
+    app-server's history leaves those out)."""
+    found = []
+    with open(path) as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue   # last line of a session that is being written
+            p = d.get("payload") or {}
+            t, role, text = p.get("type"), "assistant", ""
+            if d["type"] == "event_msg" and t == "user_message":
+                # the matching response_item also carries injected context
+                role, text = "user", p.get("message") or "[image]"
+            elif d["type"] == "event_msg" and t == "thread_rolled_back":
+                asked = [i for i, m in enumerate(found) if m[0] == "user"]
+                n = p.get("num_turns") or 0
+                if n:
+                    del found[asked[-n] if n <= len(asked) else 0:]
+            elif d["type"] != "response_item":
+                continue
+            elif t == "message" and p.get("role") == "assistant":
+                text = plain(p.get("content"))
+            elif t.endswith("_output"):
+                text = "[Codex tool result]\n" + clip(plain(p.get("output")))
+            elif t.endswith("_call"):
+                what = p.get("arguments") or p.get("input") or p.get("action") or ""
+                text = "[Codex tool call: %s]\n%s" % (p.get("name") or t[:-5],
+                                                     clip(what if isinstance(what, str) else json.dumps(what)))
+            if text.strip():
+                at = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
+                found.append((role, text, at))
+    return found
+
+
+def from_turns(turns, created):
+    """The same from the app-server's history: messages only."""
+    found = []
+    for turn in turns:
+        for it in turn.get("items") or []:
+            role = "user" if it.get("type") == "userMessage" else "assistant"
+            text = plain(it.get("content")) if role == "user" else it.get("text") or ""
+            if text.strip():
+                found.append((role, text, turn.get("startedAt") or created))
+    return found
+
+
+def export_codex(tid):
+    """Codex -> Claude Code: write a transcript that `claude --resume` opens."""
+    def work(conn):
+        thread = call(conn, "thread/read", {"threadId": tid})["thread"]
+        turns, cursor = [], None
+        while True:
+            r = call(conn, "thread/turns/list", {"threadId": tid, "itemsView": "full",
+                                                 "sortDirection": "asc", "limit": 50, "cursor": cursor})
+            turns += r.get("data") or []
+            cursor = r.get("nextCursor")
+            if not cursor:
+                return thread, turns
+    thread, turns = connect(work)
+
+    said = from_turns(turns, thread["createdAt"])
+    try:
+        full = from_transcript(thread.get("path") or "")
+        if sum(m[0] == "user" for m in full) >= sum(m[0] == "user" for m in said):
+            said = full
+    except (OSError, ValueError, KeyError, AttributeError):
+        pass
+    messages = []   # [role, [text, ...], epoch]
+    for role, t, at in said:
+        t = t.replace("<EXTERNAL SESSION IMPORTED>", "")
+        if not t.strip():
+            continue
+        if messages and messages[-1][0] == role:
+            messages[-1][1].append(t)
+        else:
+            messages.append([role, [t], at])
+    if not any(m[0] == "user" for m in messages):
+        raise OSError("this Codex session has no messages yet")
+
+    sid, cwd, parent, lines = str(uuid.uuid4()), thread["cwd"], None, []
+    for role, texts, at in messages:
+        stamp = datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        msg = {"role": role, "content": [{"type": "text", "text": t} for t in texts]}
+        if role == "assistant":
+            msg.update(id="msg_" + uuid.uuid4().hex, type="message", model="codex", stop_reason="end_turn",
+                       stop_sequence=None, usage={"input_tokens": 0, "output_tokens": 0})
+        me = str(uuid.uuid4())
+        lines.append({"parentUuid": parent, "isSidechain": False, "type": role, "message": msg, "uuid": me,
+                      "timestamp": stamp, "userType": "external", "entrypoint": "cli", "cwd": cwd,
+                      "sessionId": sid, "version": "2.1.0", "gitBranch": ""})
+        parent = me
+    title = thread.get("name") or (thread.get("preview") or "Codex session")[:80]
+    lines.append({"type": "custom-title", "customTitle": " ".join(title.split()), "sessionId": sid})
+    folder = f"{CLAUDE}/" + re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    with open(os.open(f"{folder}/{sid}.jsonl", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.writelines(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in lines)
+    return sid, cwd
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     full = mode == "full"
     if not shutil.which("codex"):
         return out("A", "missing")
+    if mode in ("import", "export"):
+        signal.alarm(60)   # long sessions take a while
+        try:
+            return out("OK", *(import_claude if mode == "import" else export_codex)(sys.argv[2]))
+        except (OSError, KeyError, ValueError) as e:
+            return out("E", e)
     running = terminals()
     if mode == "poll" and not running:
         return

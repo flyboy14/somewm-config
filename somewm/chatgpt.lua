@@ -297,6 +297,30 @@ else empty end]]
 }
 M.ask = ask.ask
 
+-- Continue a session in the other assistant: the helper copies the conversation
+-- over (the original stays as it is), then the copy opens in its folder.
+local handing = false
+local function hand_over(mode, id, resume)
+    if handing or not id then return end
+    handing = true
+    awful.spawn.easy_async({ "python3", "-I", HELPER, mode, id }, function(out, err)
+        handing = false
+        local new, cwd = out:match("^OK\t([%x%-]+)\t([^\n]+)")
+        if new then
+            open_terminal(resume .. new, gears.filesystem.dir_readable(cwd) and cwd or nil)
+            refresh("list")
+            return
+        end
+        require("naughty").notification { title = "Could not hand the session over",
+            message = esc(out:match("^E\t([^\n]+)") or err ~= "" and err:sub(-300) or "no answer from Codex") }
+    end)
+end
+function M.from_claude(sid)
+    if st.account == "out" or st.account == "missing" then return M.toggle() end   -- sign in / install first
+    hand_over("import", sid, "codex resume ")
+end
+function M.to_claude(id) hand_over("export", id, "claude --resume ") end
+
 -- Closed sessions picker (the helper leaves running ones and quick asks out)
 local history
 function M.toggle_history()
@@ -306,6 +330,7 @@ function M.toggle_history()
     history = history or require("sessionhistory").new {
         title = "ChatGPT", terminal = cfg.terminal, helper = { "python3", "-I", HELPER, "history" },
         command = function(id) return "codex resume " .. id end,
+        other = "Claude", hand_over = function(id) M.to_claude(id) end,
     }
     history.toggle()
 end
@@ -361,6 +386,8 @@ end
 -- clicking a window ends the edit, otherwise typing would still land in it
 client.connect_signal("button::press", function() if renaming then panel.visible = false end end)
 
+local tip = awful.tooltip { text = "Continue a copy in Claude" }   -- on ⇄
+
 -- dot: state colour; on_click; resume command copied by right click
 local function row(s, dot, meta, meta_color, on_click)
     local editing = renaming and renaming.id == s.id
@@ -388,6 +415,14 @@ local function row(s, dot, meta, meta_color, on_click)
         pen:connect_signal("mouse::enter", function() icon.image = pencil(C.accent) end)
         pen:connect_signal("mouse::leave", function() icon.image = pencil(C.idle) end)
         pen:buttons { awful.button({}, 1, function() start_rename(s) end) }
+        local swap = wibox.widget { markup = string.format('<span foreground="%s">⇄</span>', C.idle),
+            widget = wibox.widget.textbox }
+        local swap_box = wibox.widget { swap, left = dpi(8), right = dpi(2), widget = wibox.container.margin }
+        swap_box:connect_signal("mouse::enter", function() swap.markup = string.format('<span foreground="%s">⇄</span>', C.accent) end)
+        swap_box:connect_signal("mouse::leave", function() swap.markup = string.format('<span foreground="%s">⇄</span>', C.idle) end)
+        swap_box:buttons { awful.button({}, 1, function() panel.visible = false; M.to_claude(s.id) end) }
+        tip:add_to_object(swap_box)
+        pen = wibox.widget { swap_box, pen, layout = wibox.layout.fixed.horizontal }
     end
     local w = wibox.widget {
         { nil, body, pen, layout = wibox.layout.align.horizontal },
