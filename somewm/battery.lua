@@ -114,9 +114,10 @@ icon_surface = function()
         inner = '<path d="M10.8 1.6 6.6 6.6h3l-1.2 3.8 4.4-5.2h-3z" fill="%s" stroke="%s" stroke-width="0.6" stroke-linejoin="round"/>'
         inner = string.format(inner, col, col) .. "|" .. string.format(inner, bg, bg)
     else
-        local t = '<text x="10" y="9.1" text-anchor="middle" font-family="Noto Sans" font-weight="bold" font-size="%s" fill="%s">%d</text>'
-        local fs = state.pct >= 100 and "7.2" or "8.4"
-        inner = string.format(t, fs, col, state.pct) .. "|" .. string.format(t, fs, bg, state.pct)
+        local t = '<text x="10" y="%s" text-anchor="middle" font-family="Noto Sans" font-weight="bold" font-size="%s" fill="%s">%d</text>'
+        local fs = state.pct >= 100 and "8.6" or "10"
+        local ty = state.pct >= 100 and "9.1" or "9.6"   -- baseline that centres the digits
+        inner = string.format(t, ty, fs, col, state.pct) .. "|" .. string.format(t, ty, fs, bg, state.pct)
     end
     local over_empty, over_fill = inner:match("^(.-)|(.*)$")
     f:write(string.format([[<svg xmlns="http://www.w3.org/2000/svg" width="50.8" height="24" viewBox="-3.4 0 25.4 12">
@@ -166,7 +167,7 @@ local started = false
 function M.widget()
     if not BAT then return wibox.widget { widget = wibox.widget.textbox, visible = false } end
     local icon  = wibox.widget { widget = wibox.widget.imagebox, resize = true,
-        forced_width = dpi(30), forced_height = dpi(14) }
+        forced_width = dpi(28), forced_height = dpi(13) }
     local w = wibox.widget { icon, valign = "center", widget = wibox.container.place }
     local m = wibox.widget { w, left = dpi(3), right = dpi(3), widget = wibox.container.margin }
     m.icon = icon

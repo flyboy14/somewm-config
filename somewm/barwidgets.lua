@@ -189,7 +189,7 @@ function M.metrics()
         row[#row + 1] = {
             {
                 { image = metric_icon(n), resize = true, widget = wibox.widget.imagebox },
-                top = dpi(3), bottom = dpi(3), widget = wibox.container.margin,
+                top = dpi(2), bottom = dpi(2), widget = wibox.container.margin,
             },
             vals[n],
             spacing = dpi(4),
