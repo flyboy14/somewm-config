@@ -627,9 +627,8 @@ bubble_render = function()
                 for _, it in ipairs(bubble.items) do
                     if it.expires > now then keep[#keep + 1] = it end
                 end
+                -- none left: bubble_render() hides the popup and drops this timer
                 if #keep ~= #bubble.items then bubble.items = keep; bubble_render() end
-                -- nothing left to expire: sleep until the next bubble
-                if #bubble.items == 0 then bubble.ticker:stop() end
             end,
         }
     end
