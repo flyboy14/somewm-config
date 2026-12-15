@@ -97,7 +97,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | Win+1…8 / Win+Q / Win+E | Workspace n / left / right |
 | Win+Shift+1…8 / Q / E | Move window there (and follow it) |
 | Win+End, Win+Shift+End | Last workspace / move window there |
-| Win+Escape | Minimize all (toggle) |
+| Win+Escape | Minimize all but the focused window (toggle) |
 | Win+U | Jump to the urgent window |
 | Win+Up / Win+Down | Maximize / restore |
 | Win+Left / Win+Right | Focus left / right |

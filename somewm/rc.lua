@@ -904,6 +904,8 @@ awful.keyboard.append_global_keybindings({
         { description = "switch display mode (join/mirror/external/built-in)", group = "screen" }),
 })
 
+local minimized_others = setmetatable({}, { __mode = "k" })   -- tag -> clients (Super+Escape)
+
 -- workspaces (GNOME bindings)
 awful.keyboard.append_global_keybindings({
     awful.key({ modkey }, "#24", function() workspaces.view_relative(-1) end,  -- #24 = q, layout-independent (works in ru)
@@ -923,28 +925,32 @@ awful.keyboard.append_global_keybindings({
         if c then workspaces.move(c, c.screen.tags[#c.screen.tags]) end
     end, { description = "move window to last workspace", group = "workspace" }),
     awful.key({ modkey }, "Escape", function()
-        -- Show desktop: minimize every visible window on the focused screen's
-        -- workspace; press again (with nothing un-minimized since) to restore them.
-        local s = awful.screen.focused()
-        local shown = {}
+        -- Minimize every visible window on the focused screen's workspace except
+        -- the focused one (and its own dialogs/parent); press again, with no
+        -- other window visible, to restore them. Remembered per workspace.
+        local s, f = awful.screen.focused(), client.focus
+        local t = s.selected_tag
+        if not t then return end
+        if f and (f.screen ~= s or not f:isvisible()) then f = nil end
+        local others = {}
         for _, c in ipairs(s.clients) do
-            if not c.minimized then shown[#shown + 1] = c end
+            local keep = f and (c == f or c.transient_for == f or f.transient_for == c)
+            if not c.minimized and not keep then others[#others + 1] = c end
         end
-        if #shown > 0 then
-            _G.show_desktop_saved = shown
-            for _, c in ipairs(shown) do c.minimized = true end
-        elseif _G.show_desktop_saved then
-            local saved = _G.show_desktop_saved
-            _G.show_desktop_saved = nil
-            for i = #saved, 1, -1 do
-                local c = saved[i]
-                if c.valid then c.minimized = false end
+        if #others > 0 then
+            minimized_others[t] = others
+            for _, c in ipairs(others) do c.minimized = true end
+            if f then f:activate { context = "minimize_others", raise = true } end
+        elseif minimized_others[t] then
+            local saved = minimized_others[t]
+            minimized_others[t] = nil
+            for k = #saved, 1, -1 do
+                if saved[k].valid then saved[k].minimized = false end
             end
-            if saved[1] and saved[1].valid then
-                saved[1]:emit_signal("request::activate", "key.unminimize", { raise = true })
-            end
+            local top = f or saved[1]
+            if top.valid then top:activate { context = "minimize_others", raise = true } end
         end
-    end, { description = "minimize all windows (toggle)", group = "workspace" }),
+    end, { description = "minimize all but the focused window (toggle)", group = "workspace" }),
     awful.key({ modkey, "Shift" }, "BackSpace", function()
         workspaces.forget(client.focus)
         naughty.notification { title = "Workspace memory", text = "Forgot learned workspace for this app", timeout = 2 }
