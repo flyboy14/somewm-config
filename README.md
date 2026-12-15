@@ -40,7 +40,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | `vpn.lua` | NetworkManager VPN switcher + public IP and flag |
 | `netwidgets.lua` | Wi-Fi and Bluetooth icons with menus (nmcli, BlueZ over D-Bus) |
 | `volume.lua` | Volume: click to mute, scroll to change (touchpad-friendly: several scroll events per step), right-click for devices; a red crossed mic when the mic is muted and no app captures it |
-| `battery.lua` + `powerprofile.lua` | Battery icon with the power profile (power-profiles-daemon / tuned-ppd); the theme accent follows the profile |
+| `battery.lua` + `powerprofile.lua` | Battery icon with the power profile (power-profiles-daemon / tuned-ppd); the theme accent follows the profile. Switches to Power Saver at 20% on battery and back when plugged in (toggle in the dropdown); scroll over it to change the screen brightness |
 | `osd.lua` | Volume / brightness / mic popup |
 | `clipboard.lua` | Clipboard history (cliphist) with a picker on Alt+F3 |
 | `wallpaper.lua` | Wallpaper picker (right-click the desktop) |

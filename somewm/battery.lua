@@ -1,6 +1,7 @@
 -- Battery indicator for the top bar: bolt inside on AC, percentage inside on
--- battery, thin coloured line behind it = power mode (green/blue/orange) (click = power mode dropdown, scroll = step mode), tooltip with
--- time left / power draw / health, low-battery notifications.
+-- battery, thin coloured line behind it = power mode (green/blue/orange) (click = power mode dropdown, scroll = screen brightness), tooltip with
+-- time left / power draw / health, low-battery notifications. Auto power saver
+-- at 20% lives in powerprofile.lua (switch in the dropdown).
 --   local battery = require("battery")
 --   battery.widget()
 -- Reads /sys/class/power_supply in-process every 30 s (no spawns).
@@ -67,6 +68,8 @@ local function refresh()
         naughty.notification { title = "Battery low",
             text = string.format("%d%% left", state.pct), timeout = 10 }
     end
+
+    require("powerprofile").auto_check { pct = state.pct, ac = state.ac, discharging = discharging }
 
     for w in pairs(state.widgets) do
         w.icon.image = icon_surface()
@@ -163,6 +166,22 @@ local function tooltip_text()
     return table.concat(lines, "\n")
 end
 
+-- Scroll = brightness. A touchpad swipe sends ~30-40 wheel events, so one
+-- step needs several in the same direction (same idea as volume.lua).
+-- rc.lua sets M.on_brightness(delta_pct).
+local SCROLL_EVENTS, SCROLL_STEP = 4, 2
+local GLib = require("lgi").GLib
+local acc, acc_dir, acc_at = 0, 0, 0
+local function scroll(dir)
+    local now = GLib.get_monotonic_time() / 1e6
+    if dir ~= acc_dir or now - acc_at > 1 then acc, acc_dir = 0, dir end
+    acc_at, acc = now, acc + 1
+    if acc < SCROLL_EVENTS then return end
+    acc = 0
+    if M.on_brightness then M.on_brightness(dir * SCROLL_STEP) end
+end
+M._scroll = scroll   -- for tests
+
 local started = false
 function M.widget()
     if not BAT then return wibox.widget { widget = wibox.widget.textbox, visible = false } end
@@ -175,8 +194,8 @@ function M.widget()
     local pp = require("powerprofile")
     m:buttons(gears.table.join(
         awful.button({}, 1, function() pp.dropdown(m) end),
-        awful.button({}, 4, function() pp.step(1) end),
-        awful.button({}, 5, function() pp.step(-1) end)))
+        awful.button({}, 4, function() scroll(1) end),
+        awful.button({}, 5, function() scroll(-1) end)))
     awful.tooltip { objects = { m }, timer_function = tooltip_text }
     if not started then
         started = true

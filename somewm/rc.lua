@@ -1217,7 +1217,8 @@ end
 -- a held key only produces the firmware's slow repeat; acceleration makes up.
 local bright = { target = nil, last = 0, streak = 0 }
 _G._bright_ts = {}   -- recent press times (debug: firmware repeat rate)
-local function set_brightness(delta_pct)
+-- flat = true: no acceleration (scrolling over the battery icon)
+local function set_brightness(delta_pct, flat)
     local GLib_ = require("lgi").GLib
     local now = GLib_.get_monotonic_time() / 1e6
     table.insert(_G._bright_ts, now); if #_G._bright_ts > 40 then table.remove(_G._bright_ts, 1) end
@@ -1231,7 +1232,7 @@ local function set_brightness(delta_pct)
     bright.last = now
     local cur = (quick and bright.target) or rd("brightness")
     if not cur then return end
-    local mult = bright.streak >= 6 and 3 or bright.streak >= 2 and 2 or 1
+    local mult = flat and 1 or bright.streak >= 6 and 3 or bright.streak >= 2 and 2 or 1
     local step = math.floor(max * delta_pct * mult / 100)
     local new = math.max(math.floor(max * 0.01), math.min(max, cur + step))
     bright.target = new
@@ -1239,6 +1240,7 @@ local function set_brightness(delta_pct)
         "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", "intel_backlight", tostring(new) })
     osd.show("brightness", new * 100 / max)
 end
+battery.on_brightness = function(delta) set_brightness(delta, true) end
 
 -- Held volume/brightness keys repeat at the global 40/s; cap them at one
 -- step per MEDIA_REPEAT seconds (0.05 = 20/s) without slowing typing.
