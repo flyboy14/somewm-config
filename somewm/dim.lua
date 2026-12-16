@@ -39,21 +39,39 @@ local function color()
     return string.format("#000000%02x", math.floor(cfg.darken * 255 + 0.5))
 end
 
-local function take(ontop)
-    local w = table.remove(pool)
+-- Overlays are window-sized surfaces: moving or resizing one means a repaint
+-- and a texture upload. Hovering between windows needs the same few rectangles
+-- again and again, so an overlay that already has the right place, layer and
+-- colour is shown as it is; only new rectangles cost anything.
+local SPARE = 8   -- hidden overlays kept for reuse (a few MB each)
+local function key_of(r, ontop)
+    return table.concat({ r.x, r.y, r.width, r.height, tostring(ontop), color() }, ",")
+end
+
+local function pull(list, key)
+    for i = #list, 1, -1 do
+        if list[i]._dim_key == key then return table.remove(list, i) end
+    end
+end
+
+local function take(r, ontop, prev)
+    local key = key_of(r, ontop)
+    local w = pull(prev, key) or pull(pool, key)
     if not w then
-        w = wibox {
+        w = #pool >= SPARE and table.remove(pool, 1) or wibox {   -- 1 = unused longest
             visible           = false,
             input_passthrough = true,
             type              = "utility",
             bg                = color(),
             widget            = wibox.widget.base.empty_widget(),
         }
-        w._dim_overlay = true
+        w._dim_overlay, w._dim_key = true, key
+        w.ontop = ontop
+        w:geometry { x = r.x, y = r.y, width = r.width, height = r.height }
+        w.bg = color()
     end
-    w.ontop = ontop
+    if not w.visible then w.visible = true end
     used[#used + 1] = w
-    return w
 end
 
 local function rect(g) return cairo.RectangleInt { x = g.x, y = g.y, width = g.width, height = g.height } end
@@ -104,10 +122,7 @@ local function refresh_now()
                         vis:subtract(covered)
                         for i = 0, vis:num_rectangles() - 1 do
                             local r = vis:get_rectangle(i)
-                            local w = take(c.ontop)
-                            w:geometry { x = r.x, y = r.y, width = r.width, height = r.height }
-                            w.bg = color()
-                            w.visible = true
+                            take(r, c.ontop, prev)
                         end
                     end
                     covered:union_rectangle(rect(g))
@@ -115,12 +130,9 @@ local function refresh_now()
             end
         end
     end
-    -- hide overlays not reused this round
-    local keep = {}
-    for _, w in ipairs(used) do keep[w] = true end
-    for _, w in ipairs(prev) do
-        if not keep[w] then w.visible = false; pool[#pool + 1] = w end
-    end
+    -- hide overlays not reused this round (take() removed the reused ones)
+    for _, w in ipairs(prev) do w.visible = false; pool[#pool + 1] = w end
+    while #pool > SPARE do table.remove(pool, 1) end
 end
 
 -- coalesce bursts of signals into one refresh per main-loop turn

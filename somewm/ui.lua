@@ -81,9 +81,10 @@ function M.set_accent(color)
         if not ok then gears.debug.print_warning("ui.set_accent hook: " .. tostring(err)) end
     end
     local c = client.focus
-    -- _border_color: the public property marks the colour as set by hand, and the
-    -- window then keeps it for good (ignores focus and later accents)
-    if c and c.valid then c._border_color = color end
+    -- Ask for a border refresh (per-window shade: instanceshade.lua). Never set
+    -- c.border_color here: the public property marks the colour as set by hand,
+    -- and the window then keeps it for good (ignores focus and later accents).
+    if c and c.valid then c:emit_signal("request::border", "accent", {}) end
     for s in screen do   -- underline colours are read in the list callbacks
         for _, w in ipairs { s.mytaglist, s.mytasklist } do
             local now = w and (w._do_taglist_update_now or w._do_tasklist_update_now)

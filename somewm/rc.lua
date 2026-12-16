@@ -166,6 +166,9 @@ do
     tag.connect_signal("property::selected", refresh)
 end
 
+-- 2nd, 3rd… window of the same app: another shade of the accent (instanceshade.lua)
+require("instanceshade").setup()
+
 -- Setup the menu/launcher with an "s" instead of AwesomeWM's "a".
 -- Same blocky style as beautiful.theme_assets.gen_awesome_name (the "s" letter
 -- is letter 3 in the "awesome" wordmark): a square filled with `fg`, with two
