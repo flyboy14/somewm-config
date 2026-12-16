@@ -2,8 +2,9 @@
 --   require("appswitch").setup { modkey = "Mod4" }
 -- Hold Win, Tab / Shift+Tab (or Left/Right) moves the selection through the
 -- windows of the current workspace (same set and order as the bottom
--- tasklist), releasing Win switches to the selected one. Esc cancels, Enter
--- commits, mouse hover selects and click switches.
+-- tasklist) and focuses each one right away, like Alt+Tab; releasing Win
+-- keeps it. A minimized window is shown only while selected. Esc puts
+-- everything back, Enter commits, mouse hover selects and click switches.
 local awful     = require("awful")
 local gears     = require("gears")
 local wibox     = require("wibox")
@@ -11,14 +12,17 @@ local beautiful = require("beautiful")
 local dpi       = beautiful.xresources.apply_dpi
 local ui        = require("ui")
 local C         = ui.C
+local mousewarp = require("mousewarp")
 
-local M = {}
+local M = { switching = false }   -- switching: hover must not focus (rc.lua)
 
 local ICON  = dpi(64)
 local TILE  = dpi(96)
 local list, idx, tiles = {}, 1, {}
 local cancelled, active = false, false
 local grabber
+local origin, stacking, restored   -- focus / stacking at start; window un-minimized by the preview
+local pointer                      -- pointer position at start
 
 -- One line, ellipsized: a textbox only ellipsizes when its height is capped,
 -- otherwise a long title wraps and the overlay grows. Width follows the icon row.
@@ -91,6 +95,27 @@ local function workspace_windows()
     return out
 end
 
+-- Focus the selected window now, before Win is released.
+local function preview()
+    local c = list[idx]
+    if not (active and c and c.valid) then return end
+    local old = restored
+    if c ~= old then restored = nil end
+    if c.minimized then c.minimized = false; restored = c end
+    if c ~= client.focus then c:activate { raise = true, context = "win_tab" } end
+    -- after the new one has focus, so autofocus has nothing to pick
+    if old and old ~= c and old.valid then old.minimized = true end
+end
+
+-- Esc: same focus, stacking and minimized windows as before the switch.
+local function revert()
+    if restored and restored.valid then restored.minimized = true end
+    for i = #stacking, 1, -1 do   -- bottom -> top
+        if stacking[i].valid then stacking[i]:raise() end
+    end
+    if origin and origin.valid then origin:activate { context = "win_tab" } end
+end
+
 local function render_selection()
     for i, t in ipairs(tiles) do
         local sel = i == idx
@@ -98,7 +123,7 @@ local function render_selection()
         t.border_color = sel and C.accent or "#00000000"
     end
     local c = list[idx]
-    local markup = c and string.format('<span foreground="%s">%s</span>', C.fg,
+    local markup = c and c.valid and string.format('<span foreground="%s">%s</span>', C.fg,
         gears.string.xml_escape(c.name or c.class or "")) or ""
     title.markup, run_text.markup = markup, markup
     local natural = select(1, run_text:get_preferred_size(awful.screen.focused()))
@@ -116,10 +141,11 @@ local function pick(i)
     if #list == 0 then return end
     idx = (i - 1) % #list + 1
     render_selection()
+    preview()
 end
 
 local function commit(i)
-    if i then idx = i end
+    if i and i ~= idx then pick(i) end
     cancelled = false
     grabber:stop()
 end
@@ -139,7 +165,11 @@ local function build_tiles()
             widget        = wibox.container.background,
         }
         if c.minimized then tile.opacity = 0.5 end
-        tile:connect_signal("mouse::enter", function() pick(i) end)
+        tile:connect_signal("mouse::enter", function()
+            -- the overlay opening under a resting pointer is not a hover
+            local p = mouse.coords()
+            if i ~= idx and (p.x ~= pointer.x or p.y ~= pointer.y) then pick(i) end
+        end)
         tile:buttons { awful.button({}, 1, function() commit(i) end) }
         tiles[i] = tile
         row:add(tile)
@@ -181,7 +211,12 @@ function M.setup(args)
         stop_event         = "release",
         start_callback     = function()
             active, cancelled = true, false
+            M.switching, mousewarp.hold = true, true
+            awful.client.focus.history.disable_tracking()   -- passed windows don't count as used
             list = workspace_windows()
+            origin, restored = client.focus, nil
+            stacking = client.get(awful.screen.focused(), true)
+            pointer = mouse.coords()
             idx = 1
             for i, c in ipairs(list) do if c == client.focus then idx = i break end end
             build_tiles()
@@ -201,12 +236,24 @@ function M.setup(args)
             watchdog:stop()
             popup.visible = false
             runner:pause()
-            local c = list[idx]
+            if cancelled then revert() end
             list, tiles = {}, {}
+            origin, stacking, restored = nil, nil, nil
             row:reset()
-            if cancelled or not (c and c.valid) or c == client.focus then return end
-            if c.minimized then c.minimized = false end
-            c:activate { raise = true, context = "tasklist" }
+            awful.client.focus.history.enable_tracking()
+            if client.focus then awful.client.focus.history.add(client.focus) end
+            -- The overlay closing (or a window re-minimizing) under the pointer
+            -- fires mouse::enter: move the pointer first, then let hover focus again.
+            gears.timer.start_new(mousewarp.delay, function()
+                if active then return false end   -- next switch already running
+                mousewarp.hold = false
+                mousewarp.to_focused()
+                gears.timer.start_new(mousewarp.delay, function()
+                    if not active then M.switching = false end
+                    return false
+                end)
+                return false
+            end)
         end,
         export_keybindings = true,
     }

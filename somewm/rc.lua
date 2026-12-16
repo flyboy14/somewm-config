@@ -1165,7 +1165,7 @@ do
 end
 
 -- Win+Tab / Win+Shift+Tab: icon overlay over the taskbar's windows (same
--- set and order, minimized included), switch on Win release (appswitch.lua).
+-- set and order, minimized included), focus moves on every Tab (appswitch.lua).
 require("appswitch").setup { modkey = modkey }
 -- Windows that send no icon (Tilix on Wayland) get one from their .desktop
 -- file + icon theme, for the taskbar and the switcher (iconfix.lua).
@@ -1806,5 +1806,6 @@ end)
 
 -- Sloppy focus (focus follows mouse)
 client.connect_signal("mouse::enter", function(c)
+    if require("appswitch").switching then return end   -- Win+Tab picks the focus
     c:activate { context = "mouse_enter", raise = false }
 end)
