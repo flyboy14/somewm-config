@@ -12,6 +12,7 @@
 -- window's overlay is ontop too.
 -- Never dimmed: fullscreen, cfg.exclude classes, minimized/hidden windows,
 -- and nothing at all while no window has focus (desktop click).
+local awful = require("awful")
 local gears = require("gears")
 local wibox = require("wibox")
 local cairo = require("lgi").cairo
@@ -62,14 +63,39 @@ local function dimmable(c)
         and not excluded[c.class or ""] and c.type ~= "desktop"
 end
 
+-- Draw layer, as in somewm's declare.c: tiled windows are always drawn below
+-- floating ones, whatever was raised last. client.get(s, true) ignores that
+-- (a clicked tiled window is listed above a floating one that covers it).
+local function layer(c)
+    local l = c.first_tag and c.first_tag.layout
+    if not (c.floating or c.fullscreen or c.maximized or l == awful.layout.suit.floating) then return 0 end
+    local o = c
+    for _ = 1, 8 do   -- a dialog with no layer of its own takes its parent's
+        if o.ontop then return 50 end
+        if o.fullscreen then return 40 end
+        if o.above then return 30 end
+        if o.below then return 10 end
+        if not o.transient_for then break end
+        o = o.transient_for
+    end
+    return 20
+end
+
+-- Windows of a screen, really top -> bottom.
+local function stack(s)
+    local list, key = client.get(s, true), {}   -- top -> bottom within a layer
+    for i, c in ipairs(list) do key[c] = layer(c) * 10000 - i end
+    table.sort(list, function(a, b) return key[a] > key[b] end)
+    return list
+end
+
 local function refresh_now()
     local prev = used
     used = {}
     if enabled and client.focus then
         for s in screen do
-            -- client.get(s, true) is top -> bottom in somewm (checked)
             local covered = cairo.Region.create()
-            for _, c in ipairs(client.get(s, true)) do
+            for _, c in ipairs(stack(s)) do
                 if c.valid and c:isvisible() and not c.minimized and not c.hidden then
                     local g = c:geometry()
                     if dimmable(c) then
@@ -122,13 +148,15 @@ function M.setup(args)
     -- the opacity-based version left windows translucent: reset once
     for _, c in ipairs(client.get()) do if c.opacity < 1 then c.opacity = 1 end end
 
-    for _, sig in ipairs { "focus", "unfocus", "manage", "unmanage", "raised", "lowered",
+    for _, sig in ipairs { "focus", "unfocus", "request::manage", "request::unmanage", "raised", "lowered",
                            "property::geometry", "property::minimized", "property::hidden",
-                           "property::fullscreen", "property::ontop", "property::sticky",
+                           "property::fullscreen", "property::floating", "property::maximized",
+                           "property::above", "property::below", "property::ontop", "property::sticky",
                            "tagged", "untagged", "property::class" } do
         client.connect_signal(sig, M.refresh)
     end
     tag.connect_signal("property::selected", M.refresh)
+    tag.connect_signal("property::layout", M.refresh)
     screen.connect_signal("property::geometry", M.refresh)
     M.refresh()
 end
