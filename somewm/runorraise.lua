@@ -2,7 +2,8 @@
 -- which relies on X11 wmctrl and can't see Wayland windows).
 --
 -- If no window matches: spawn `cmd`.
--- If windows match: focus the next one (cycling), switching to its workspace.
+-- If windows match: focus the one used last, switching to its workspace; when
+-- one of them already has the focus, go to the next one (cycling).
 -- With bring=true the window is pulled to the current workspace instead
 -- (run-or-raise's "move-window-to-active-workspace").
 local awful = require("awful")
@@ -34,14 +35,20 @@ function M.run_or_raise(cmd, pats, bring)
         awful.spawn(cmd)
         return
     end
-    -- Cycle: pick the one after the focused match, otherwise the first.
-    local target = list[1]
+    -- Already in the app: cycle to the next window (fixed order, so every
+    -- window is reachable). Coming from another app: the one used last.
+    local target
+    local index = {}
     for i, c in ipairs(list) do
-        if c == client.focus then
-            target = list[i % #list + 1]
-            break
+        index[c] = i
+        if c == client.focus then target = list[i % #list + 1] end
+    end
+    if not target then
+        for _, c in ipairs(awful.client.focus.history.list) do   -- newest first
+            if index[c] then target = c; break end
         end
     end
+    target = target or list[1]
 
     if bring then
         local t = awful.screen.focused().selected_tag
