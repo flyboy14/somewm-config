@@ -27,6 +27,15 @@ local HELPERS = {
     pactl = true, wpctl = true, brightnessctl = true,
 }
 
+-- Per-app scope properties, keyed by scope name (argv0 unless given).
+-- qutebrowser: one runaway page (a live Jenkins console) once took 10 GB.
+-- MemorySwapMax is needed too, or the excess just moves to swap. OOMPolicy=continue
+-- makes the kernel's kill hit only the runaway renderer (that tab crashes); the
+-- default, stop, would take the whole browser down.
+local LIMITS = {
+    qutebrowser = { "MemoryMax=8G", "MemorySwapMax=2G", "OOMPolicy=continue" },
+}
+
 local seq = 0
 
 local function argv0(cmd)
@@ -40,7 +49,9 @@ function M.scoped(cmd, name)
     local tag = (name or argv0(cmd) or "app"):gsub("[^%w_.-]", "_"):sub(1, 40)
     local unit = ("app-somewm-%s-%d%d.scope"):format(tag, os.time() % 100000, seq)
     local pre = { SYSTEMD_RUN, "--user", "--scope", "--slice=app.slice",
-                  "--collect", "--quiet", "--unit=" .. unit, "--" }
+                  "--collect", "--quiet", "--unit=" .. unit }
+    for _, p in ipairs(LIMITS[tag] or {}) do pre[#pre + 1] = "--property=" .. p end
+    pre[#pre + 1] = "--"
     if type(cmd) == "table" then
         for _, a in ipairs(cmd) do pre[#pre + 1] = a end
         return pre

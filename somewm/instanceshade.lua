@@ -3,6 +3,7 @@
 -- only) window; its 2nd, 3rd, 4th… window gets a lighter / darker shade of the
 -- same accent. When an older window closes, the younger ones move up.
 -- Dialogs use the shade of the window they belong to.
+-- The taskbar underline (rc.lua tasklist) uses the same colour: M.color(c).
 local beautiful = require("beautiful")
 local gears     = require("gears")
 
@@ -43,15 +44,27 @@ function M.index(c)
     return n
 end
 
+-- Accent shade of c, for its border and its taskbar underline.
+function M.color(c) return M.shade(beautiful.border_color_active, M.index(c)) end
+
 function M.setup()
     -- Runs after the stock handler. _border_color, not border_color: the public
     -- property would freeze the colour (see ui.set_accent).
     client.connect_signal("request::border", function(c)
         if not (c.valid and c.active) or c.urgent or c._private._user_border_color then return end
-        c._border_color = M.shade(beautiful.border_color_active, M.index(c))
+        c._border_color = M.color(c)
     end)
     client.connect_signal("property::class", function(c)
         c:emit_signal("request::border", "class", {})
+        local list = c.screen and c.screen.mytasklist
+        if list then list._do_tasklist_update() end
+    end)
+    -- An older window closed: the focused one may have moved up.
+    client.connect_signal("request::unmanage", function()
+        gears.timer.delayed_call(function()
+            local f = client.focus
+            if f and f.valid then f:emit_signal("request::border", "unmanage", {}) end
+        end)
     end)
 end
 

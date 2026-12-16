@@ -701,7 +701,7 @@ screen.connect_signal("request::desktop_decoration", function(s)
             id     = "hover_role",   -- hover highlight above the underline (shape clips children)
             widget = wibox.container.background,
             },
-            id     = "underline",  -- focused window = same orange strip as the selected tag
+            id     = "underline",  -- focused window = strip in its border colour (instanceshade.lua)
             bottom = dpi(2),
             widget = wibox.container.margin,
             },
@@ -710,11 +710,11 @@ screen.connect_signal("request::desktop_decoration", function(s)
             create_callback = function(self, c)
                 require("ui").hover_attach(self:get_children_by_id("hover_role")[1])
                 self:get_children_by_id("title_role")[1]:pause()
-                self:get_children_by_id("underline")[1].color = c.active and require("ui").C.border or "#00000000"
+                self:get_children_by_id("underline")[1].color = c.active and require("instanceshade").color(c) or "#00000000"
                 tab_marks(self, c)
             end,
             update_callback = function(self, c)
-                self:get_children_by_id("underline")[1].color = c.active and require("ui").C.border or "#00000000"
+                self:get_children_by_id("underline")[1].color = c.active and require("instanceshade").color(c) or "#00000000"
                 tab_marks(self, c)
             end,
         },
