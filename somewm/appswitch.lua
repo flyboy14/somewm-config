@@ -138,7 +138,7 @@ local function render_selection()
 end
 
 local function pick(i)
-    if #list == 0 then return end
+    if not active or #list == 0 then return end
     idx = (i - 1) % #list + 1
     render_selection()
     preview()
@@ -181,6 +181,18 @@ local function mod_held(mod)
         if m == mod then return true end
     end
     return false
+end
+
+-- somewm bug: the key repeat armed by the Tab press isn't cancelled when the
+-- Tab release goes to the grabber. After a quick tap (Tab up, then Win up) it
+-- fires the binding once more ~500ms later, with nothing held: the overlay
+-- flashed again and jumped a second time. So never start without the modifier.
+function M.require_mod(g, mod)
+    local start = g.start
+    rawset(g, "start", function(self, ...)
+        if not mod_held(mod) then return false end
+        return start(self, ...)
+    end)
 end
 
 function M.setup(args)
@@ -257,6 +269,7 @@ function M.setup(args)
         end,
         export_keybindings = true,
     }
+    M.require_mod(grabber, modkey)
 end
 
 return M

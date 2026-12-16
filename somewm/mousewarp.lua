@@ -1,6 +1,6 @@
 -- mousewarp.lua: keep the pointer on what has focus.
 --   * a window gets focus and the pointer isn't over it → pointer jumps to its
---     centre (Alt+Tab, launches, workspace switch, keyboard focus moves…).
+--     centre, or the nearest spot no other window covers (Alt+Tab, launches, workspace switch, keyboard focus moves…).
 --     Mouse-driven focus (hover / click) never warps: checked by its activate
 --     context, not by pointer position, because the warp runs M.delay later and
 --     a fast-moving pointer is already over the next window by then (that
@@ -12,6 +12,7 @@
 --     mouse would hand focus to whatever window the pointer was left over).
 -- Toggle at runtime: require("mousewarp").enabled = false
 local gears = require("gears")
+local cairo = require("lgi").cairo
 
 -- hold = true: no warps for now (Win+Tab while it steps through windows)
 local M = { enabled = true, delay = 0.05, hold = false }
@@ -46,23 +47,49 @@ function M.center(obj, silent)
     mouse.coords({ x = math.floor(g.x + g.width / 2), y = math.floor(g.y + g.height / 2) }, silent)
 end
 
--- Topmost visible client at point p (client.get(s, true) is top → bottom).
+local function shown(o) return o.valid and o:isvisible() and not o.minimized and not o.hidden end
+
+-- Topmost visible client at point p, in real draw order: floating / ontop
+-- windows are above tiled ones whatever was raised last (client.get(s, true)
+-- ignores that, so the pointer used to land on a window covering the target).
 local function client_at(s, p)
-    for _, o in ipairs(client.get(s, true)) do
-        if o:isvisible() and not o.minimized and inside(o:geometry(), p) then return o end
+    for _, o in ipairs(require("dim").stack(s)) do
+        if shown(o) and inside(o:geometry(), p) then return o end
     end
 end
 
--- Centre if it's visible, else the centre of a visible quarter/eighth, so
--- focus-follows-mouse can't hand focus to a window overlapping c.
+local function rect(g) return cairo.RectangleInt { x = g.x, y = g.y, width = g.width, height = g.height } end
+
+-- Where to put the pointer on c: its centre, or if another window covers that,
+-- the nearest uncovered spot, MARGIN px clear of the edges where there is room
+-- (focus-follows-mouse would hand focus to the covering window). Nil when c is
+-- completely covered.
+local MARGIN, ROOMY = 40, 80
 local function visible_point(c)
     local g = c:geometry()
-    local fr = { {.5,.5}, {.25,.25}, {.75,.25}, {.25,.75}, {.75,.75},
-                 {.5,.15}, {.5,.85}, {.15,.5}, {.85,.5}, {.1,.1}, {.9,.9}, {.9,.1}, {.1,.9} }
-    for _, f in ipairs(fr) do
-        local p = { x = math.floor(g.x + g.width * f[1]), y = math.floor(g.y + g.height * f[2]) }
-        if client_at(c.screen, p) == c then return p end
+    local free = cairo.Region.create_rectangle(rect(g))
+    free:intersect_rectangle(rect(c.screen.geometry))
+    for _, o in ipairs(require("dim").stack(c.screen)) do
+        if o == c then break end
+        if shown(o) then free:subtract_rectangle(rect(o:geometry())) end
     end
+    local cx, cy = math.floor(g.x + g.width / 2), math.floor(g.y + g.height / 2)
+    if free:contains_point(cx, cy) then return { x = cx, y = cy } end
+    local function clamp(v, from, size)
+        local m = math.min(MARGIN, math.floor(size / 2))
+        return math.max(from + m, math.min(v, from + size - 1 - m))
+    end
+    local best, best_d
+    for i = 0, free:num_rectangles() - 1 do
+        local r = free:get_rectangle(i)
+        local p = { x = clamp(cx, r.x, r.width), y = clamp(cy, r.y, r.height) }
+        p.x = math.max(r.x, math.min(p.x, r.x + r.width - 1))
+        p.y = math.max(r.y, math.min(p.y, r.y + r.height - 1))
+        local d = (p.x - cx) ^ 2 + (p.y - cy) ^ 2
+        if r.width < ROOMY or r.height < ROOMY then d = d + 1e9 end   -- slivers last
+        if not best or d < best_d then best, best_d = p, d end
+    end
+    return best
 end
 
 local function warp_to_client(c)

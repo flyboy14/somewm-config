@@ -1107,7 +1107,7 @@ end
 
 -- Alt+Tab: MRU cycling of windows on the current workspace, commit on Alt release.
 do
-    local list, idx = {}, 1
+    local list, idx, active = {}, 1, false
     local function build()
         list, idx = {}, 1
         local s = awful.screen.focused()
@@ -1123,7 +1123,7 @@ do
         end
     end
     local function step(d)
-        if #list < 2 then return end
+        if not active or #list < 2 then return end
         idx = (idx - 1 + d) % #list + 1
         list[idx]:activate { context = "alt_tab", raise = true }
     end
@@ -1131,7 +1131,7 @@ do
     -- before the grab was armed, focus change mid-switch, ...), the grabber
     -- would swallow every key forever. Poll the real modifier state and
     -- commit as soon as Alt is no longer held.
-    local grabber, watchdog, active = nil, nil, false
+    local grabber, watchdog
     local function alt_held()
         for _, m in ipairs(awesome._active_modifiers or {}) do
             if m == "Mod1" then return true end
@@ -1162,6 +1162,7 @@ do
         end,
         export_keybindings = true,
     }
+    require("appswitch").require_mod(grabber, "Mod1")   -- no ghost repeat after a quick tap
 end
 
 -- Win+Tab / Win+Shift+Tab: icon overlay over the taskbar's windows (same

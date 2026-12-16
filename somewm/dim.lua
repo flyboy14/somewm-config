@@ -88,6 +88,7 @@ local function stack(s)
     table.sort(list, function(a, b) return key[a] > key[b] end)
     return list
 end
+M.stack = stack   -- also used by mousewarp.lua
 
 local function refresh_now()
     local prev = used
