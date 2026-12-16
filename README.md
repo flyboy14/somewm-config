@@ -30,6 +30,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | `rc.lua` | Main config: theme, bars, rules, keys, autostart, idle lock |
 | `workspaces.lua` | 8 static workspaces, apps sent to their workspace (static map + learned per app, or pinned), the no-focus-stealing guard, link and tray-click exceptions |
 | `runorraise.lua` | Run-or-raise hotkeys (a native stand-in for jumpapp, which is X11-only) |
+| `authprompt.lua` | Password prompts (polkit, keyring, pinentry) open centred, focused and above everything |
 | `barwidgets.lua` | Clock panel (notification history with a DND toggle, Privacy card, calendar, world clocks), CPU/RAM/disk, notification banners |
 | `sharedetect.lua` | Privacy indicators in the clock: red screen-share, mic and camera icons while they're in use (a grey crossed mic when the mic is captured but muted). Screen sharing turns Do Not Disturb on (and off again, unless you'd set it yourself). The clock panel's Privacy card has Stop sharing, mic Mute and Show app buttons |
 | `sessionhistory.lua` + `claude-history.py` | Searchable list of closed Claude Code and Codex sessions (terminal and VS Code); Enter reopens one in its folder, Ctrl+O continues a copy in the other assistant (also ⇄ in the panels). Continuing sends the whole conversation, tool output included, to the other provider |

@@ -217,6 +217,7 @@ awful.keyboard.append_global_keybindings({
     end, { description = "toggle inactive window dimming", group = "client" }),
 })
 workspaces.setup()
+require("authprompt").setup()     -- password prompts: focused + on top (authprompt.lua)
 
 -- Lockscreen (must be after beautiful.init)
 require("lockscreen").init()
