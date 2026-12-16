@@ -175,6 +175,9 @@ end
 -- org.gnome.Shell.Extensions.GSConnect.Clipboard, which GSConnect's clipboard
 -- plugin talks to (GNOME Shell normally provides it): text via wl-paste /
 -- wl-copy, OwnerChange on every clipboard change (wl-paste --watch).
+-- Passwords never leave for the phone: password managers (1Password, KeePassXC)
+-- tag what they copy with the x-kde-passwordManagerHint type. Such a clipboard
+-- is reported as copied files, which GSConnect skips, and its text is refused.
 local CB_NAME = "org.gnome.Shell.Extensions.GSConnect.Clipboard"
 local CB_PATH = "/org/gnome/Shell/Extensions/GSConnect/Clipboard"
 local CB_XML = [[
@@ -202,12 +205,19 @@ function M.clipboard_service()
             awful.spawn.easy_async({ "wl-paste", "--list-types" }, function(out)
                 local t = {}
                 for l in out:gmatch("[^\n]+") do t[#t + 1] = l end
+                if out:lower():find("passwordmanagerhint", 1, true) then t = { "text/uri-list" } end
                 inv:return_value(GLib.Variant("(as)", { t }))
             end)
         elseif name == "GetText" then
             -- awful.spawn re-joins output by lines (adding a final newline),
             -- so end the text with a marker and cut there: exact content.
-            awful.spawn.easy_async({ "sh", "-c", "wl-paste --no-newline --type text && printf '\\036'" },
+            -- Checked before and after the read: the clipboard can change between.
+            awful.spawn.easy_async({ "sh", "-c", [[
+                secret() { wl-paste --list-types | grep -qi passwordManagerHint; }
+                secret && exit 3
+                wl-paste --no-newline --type text || exit 1
+                secret && exit 3
+                printf '\036']] },
                 function(out, _, _, code)
                     local text = code == 0 and out:match("^(.*)\030\n?$")
                     if text then inv:return_value(GLib.Variant("(s)", { text }))

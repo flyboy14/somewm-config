@@ -834,8 +834,15 @@ function M.clock(s, args)
     return w
 end
 
--- Keep the bell icon in sync when other code (e.g. Mod4+x) flips DND.
+-- Keep the bell icon in sync when other code flips DND.
 M.refresh = render_bells
+
+-- Win+D: flip DND; clock mark, open panel and OSD follow.
+function M.toggle_dnd()
+    naughty.suspended = not naughty.suspended
+    render_bells(); rebuild_popup()
+    require("osd").dnd(naughty.suspended)
+end
 M.open_app = open_app   -- exposed for testing / keybindings
 
 -- Banner click: same as clicking the entry in the panel. While the banner is

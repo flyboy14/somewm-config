@@ -36,6 +36,8 @@ local ICONS = {
     mic_off     = icon("osd-mic-off", C.red),
     kbd         = icon("osd-kbd", C.fg),
     kbd_off     = icon("osd-kbd", C.dim),
+    dnd         = icon("dnd", C.fg),
+    dnd_off     = icon("dnd", C.dim),
 }
 
 local img = wibox.widget { widget = wibox.widget.imagebox, resize = true,
@@ -133,6 +135,18 @@ function M.layout(l)
     label.forced_width = nil
     label.markup = string.format('<span foreground="%s">%s</span>', C.fg,
         gears.string.xml_escape(LAYOUT_NAMES[name] or name))
+    popup.screen = awful.screen.focused()
+    popup.visible = true
+    hide_timer:again()
+end
+
+-- Do Not Disturb toggle (a notification couldn't announce it: DND holds them).
+function M.dnd(on)
+    img.image = on and ICONS.dnd or ICONS.dnd_off
+    bar_box.visible = false
+    label.forced_width = nil
+    label.markup = string.format('<span foreground="%s">Do Not Disturb %s</span>', C.fg,
+        on and "on" or "off")
     popup.screen = awful.screen.focused()
     popup.visible = true
     hide_timer:again()

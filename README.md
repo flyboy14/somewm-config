@@ -83,8 +83,8 @@ icons get the same highlight. Tooltips show status only, no click hints.
 - Password managers (KeePassXC, 1Password), the volume mixer and terminals float
   on top.
 - **Mouse**: bar widgets open their panel or menu on left and right click alike
-  (the clock opens the notifications panel either way; DND is a button in the
-  panel). Bluetooth: left click toggles power, right click opens the devices
+  (the clock opens the notifications panel either way; DND is Win+D or a
+  button in the panel). Bluetooth: left click toggles power, right click opens the devices
   menu. Keyboard layout: left / right click cycle forward / back.
 - **Privacy**: while the screen is shared, notifications are held (DND). The
   red icons in the clock only show state; the controls are in the clock
@@ -119,6 +119,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | Win+G | ChatGPT quick ask |
 | Win+Shift+G | ChatGPT session history: search and reopen a closed Codex session |
 | Win+X | Notifications + calendar |
+| Win+D | Toggle Do Not Disturb |
 | Alt+F3 | Clipboard history |
 | Print / Shift+Print / Ctrl+Print | Screenshot: full → clipboard / flameshot editor / area → file + clipboard |
 | Win+Space | Switch keyboard layout |

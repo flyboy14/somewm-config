@@ -833,6 +833,8 @@ awful.keyboard.append_global_keybindings({
     end, { description = "lua execute prompt", group = "somewm" }),
     awful.key({ modkey }, "x", function() barwidgets.toggle_center() end,
         { description = "notifications + calendar", group = "somewm" }),
+    awful.key({ modkey }, "#40", function() barwidgets.toggle_dnd() end,   -- #40 = d, layout-independent
+        { description = "toggle Do Not Disturb", group = "somewm" }),
     -- (keyboard us/ru switch: Alt+Shift via xkb grp:alt_shift_toggle, or the EN/RU indicator)
     awful.key({ modkey }, "space", function() awful.layout.inc(1); require("osd").layout() end,
         { description = "next window layout", group = "layout" }),
@@ -872,7 +874,7 @@ awful.keyboard.append_global_keybindings({
     ror.key({ modkey }, "j",     "tidal-hifi --enable-features=UseOzonePlatform --ozone-platform-hint=auto",
                                                       { "tidal-hifi" },   "tidal"),
     ror.key({ modkey }, "v",     "twitch",            { "twitch" },       "twitch"),
-    ror.key({ modkey }, "p",     "1password",         { "1password" },    "1password"),
+    ror.key({ modkey }, "p",     "1password",         { "1password", "onepassword" },    "1password"),
     ror.key({ modkey }, "c",     "gnome-calculator",  { "calculator" },   "calculator"),
     ror.key({ modkey }, "l",     "code-oss",          { "code-oss", "code - oss" }, "code-oss"),
     ror.key({ modkey }, "grave", "worker",            { "worker" },       "worker"),
