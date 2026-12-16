@@ -95,14 +95,15 @@ local function workspace_windows()
     return out
 end
 
--- Focus the selected window now, before Win is released.
-local function preview()
+-- Focus the selected window now, before Win is released. The pointer follows
+-- (mousewarp.lua), except when the mouse itself picked the icon.
+local function preview(hover)
     local c = list[idx]
     if not (active and c and c.valid) then return end
     local old = restored
     if c ~= old then restored = nil end
     if c.minimized then c.minimized = false; restored = c end
-    if c ~= client.focus then c:activate { raise = true, context = "win_tab" } end
+    if c ~= client.focus then c:activate { raise = true, context = hover and "mouse_enter" or "win_tab" } end
     -- after the new one has focus, so autofocus has nothing to pick
     if old and old ~= c and old.valid then old.minimized = true end
 end
@@ -137,17 +138,26 @@ local function render_selection()
     end
 end
 
-local function pick(i)
+local function pick(i, hover)
     if not active or #list == 0 then return end
     idx = (i - 1) % #list + 1
     render_selection()
-    preview()
+    preview(hover)
 end
 
 local function commit(i)
     if i and i ~= idx then pick(i) end
     cancelled = false
     grabber:stop()
+end
+
+-- Pointer still (within a few px) where it was at start or where a warp put it.
+local function parked()
+    local p = mouse.coords()
+    for _, q in pairs { pointer or false, mousewarp.last or false } do
+        if q and math.abs(p.x - q.x) < 10 and math.abs(p.y - q.y) < 10 then return true end
+    end
+    return false
 end
 
 local function build_tiles()
@@ -166,9 +176,9 @@ local function build_tiles()
         }
         if c.minimized then tile.opacity = 0.5 end
         tile:connect_signal("mouse::enter", function()
-            -- the overlay opening under a resting pointer is not a hover
-            local p = mouse.coords()
-            if i ~= idx and (p.x ~= pointer.x or p.y ~= pointer.y) then pick(i) end
+            -- not a hover: the overlay opened under a resting pointer, or the
+            -- pointer was just moved here to follow the focus
+            if i ~= idx and not parked() then pick(i, true) end
         end)
         tile:buttons { awful.button({}, 1, function() commit(i) end) }
         tiles[i] = tile
@@ -223,7 +233,7 @@ function M.setup(args)
         stop_event         = "release",
         start_callback     = function()
             active, cancelled = true, false
-            M.switching, mousewarp.hold = true, true
+            M.switching, mousewarp.last = true, nil
             awful.client.focus.history.disable_tracking()   -- passed windows don't count as used
             list = workspace_windows()
             origin, restored = client.focus, nil
@@ -258,7 +268,6 @@ function M.setup(args)
             -- fires mouse::enter: move the pointer first, then let hover focus again.
             gears.timer.start_new(mousewarp.delay, function()
                 if active then return false end   -- next switch already running
-                mousewarp.hold = false
                 mousewarp.to_focused()
                 gears.timer.start_new(mousewarp.delay, function()
                     if not active then M.switching = false end

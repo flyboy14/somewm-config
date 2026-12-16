@@ -14,8 +14,8 @@
 local gears = require("gears")
 local cairo = require("lgi").cairo
 
--- hold = true: no warps for now (Win+Tab while it steps through windows)
-local M = { enabled = true, delay = 0.05, hold = false }
+-- last = where the pointer was last put (appswitch.lua: that's not a hover)
+local M = { enabled = true, delay = 0.05, last = nil }
 
 local function inside(g, p)
     return p.x >= g.x and p.x < g.x + g.width and p.y >= g.y and p.y < g.y + g.height
@@ -93,11 +93,11 @@ local function visible_point(c)
 end
 
 local function warp_to_client(c)
-    if not (M.enabled and not M.hold and c and c.valid) or awesome.startup then return end
+    if not (M.enabled and c and c.valid) or awesome.startup then return end
     if c.minimized or not c:isvisible() or busy() or popup_open() then return end
     if inside(c:geometry(), mouse.coords()) and client_at(c.screen, mouse.coords()) == c then return end
     local p = visible_point(c)
-    if p then mouse.coords(p) end
+    if p then M.last = p; mouse.coords(p) end
 end
 
 function M.to_focused() warp_to_client(client.focus) end
