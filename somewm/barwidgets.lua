@@ -103,7 +103,7 @@ local read_file = require("ui").read_file
 ---------------------------------------------------------------------------
 local metrics = {
     cpu = 0, ram = 0, disk = 0,
-    ram_used = 0, ram_total = 0, disk_used = "?", disk_size = "?", disk_avail = "?",
+    ram_used = 0, ram_total = 0, swap_used = 0, swap_total = 0, disk_used = "?", disk_size = "?", disk_avail = "?",
     widgets = setmetatable({}, { __mode = "k" }),   -- weak: unplugged screens
 }
 local last_idle, last_total
@@ -128,6 +128,12 @@ local function sample_ram()
         metrics.ram_total = total / 1048576
         metrics.ram_used  = (total - avail) / 1048576
         metrics.ram = 100 * (total - avail) / total
+    end
+    local swap_total = tonumber(s:match("SwapTotal:%s+(%d+)"))
+    local swap_free  = tonumber(s:match("SwapFree:%s+(%d+)"))
+    if swap_total and swap_free then
+        metrics.swap_total = swap_total / 1048576
+        metrics.swap_used  = (swap_total - swap_free) / 1048576
     end
 end
 
@@ -212,8 +218,9 @@ function M.metrics()
         objects = { w },
         timer_function = function()
             return string.format(
-                "CPU   %.1f%%\nRAM   %.1f / %.1f GiB\nDISK  %s used of %s, %s free (/)",
+                "CPU   %.1f%%\nRAM   %.1f / %.1f GiB\nSWAP  %.1f / %.1f GiB\nDISK  %s used of %s, %s free (/)",
                 metrics.cpu, metrics.ram_used, metrics.ram_total,
+                metrics.swap_used, metrics.swap_total,
                 metrics.disk_used, metrics.disk_size, metrics.disk_avail)
         end,
     }
