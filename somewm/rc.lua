@@ -886,14 +886,69 @@ awful.keyboard.append_global_keybindings({
         { "mail.google.com" }, "gmail (chrome app)"),
 })
 
+-- Run a selection-reading hotkey script (ltrans/translate) "copy first":
+-- Firefox never publishes Ctrl+A selections as PRIMARY, so outside terminals
+-- wait for Super+Shift release, clear CLIPBOARD, send Ctrl+C (keycodes: layout-
+-- independent) and run the script with CLIP_COPIED=1 (clip.sh's
+-- clip_selection_get reads CLIPBOARD, falls back to PRIMARY). Terminals keep
+-- plain PRIMARY (Ctrl+C there is SIGINT).
+local function run_on_selection(argv)
+    local c = client.focus
+    local cls = c and (c.class or ""):lower() or ""
+    if not c or cls:match("tilix") or cls:match("kitty") or cls:match("alacritty")
+        or cls:match("foot") or cls:match("terminal") then
+        awful.spawn(argv)
+        return
+    end
+    local fired = false
+    local dbg
+    local t_start = require("lgi").GLib.get_monotonic_time()
+    dbg = function(m)
+        local f = io.open("/tmp/claude-1000/s/427747194219/scratchpad/ror.log", "a")
+        if f then f:write(string.format("+%4dms %s\n", math.floor((require("lgi").GLib.get_monotonic_time() - t_start) / 1000), m)); f:close() end
+    end
+    dbg("start " .. cls)
+    awful.keygrabber {
+        autostart = true, timeout = 1.5,
+        -- wait until Super AND Shift are up (Ctrl+Shift+C = Firefox inspector)
+        keyreleased_callback = function(self, mods, key)
+            dbg("release " .. tostring(key) .. " mods=" .. table.concat(mods or {}, ","))
+            local held = {}
+            for _, m in ipairs(mods or {}) do held[m] = true end
+            if key:match("^Super") then held.Mod4 = nil end
+            if key:match("^Shift") then held.Shift = nil end
+            if not held.Mod4 and not held.Shift and self.is_running then self:stop() end
+        end,
+        -- awful.keygrabber's stop() is not idempotent (release events and the
+        -- timeout can each call it) → run the copy+script only once.
+        stop_callback = function()
+            dbg("stop_callback fired=" .. tostring(fired))
+            if fired then return end
+            fired = true
+            awful.spawn.easy_async({ "wl-copy", "--clear" }, function()
+                dbg("cleared")
+                if client.focus ~= c then return end   -- user moved on
+                root.fake_input("key_press", 37)        -- Control_L
+                root.fake_input("key_press", 54)        -- c
+                root.fake_input("key_release", 54)
+                root.fake_input("key_release", 37)
+                gears.timer.start_new(0.25, function()
+                    awful.spawn(gears.table.join({ "env", "CLIP_COPIED=1" }, argv))
+                    return false
+                end)
+            end)
+        end,
+    }
+end
+
 -- custom shortcuts (from GNOME custom-keybindings)
 awful.keyboard.append_global_keybindings({
-    awful.key({ modkey }, "F3", function() awful.spawn(HOME .. "/scripts/smart-translate.sh") end,
+    awful.key({ modkey }, "F3", function() run_on_selection({ HOME .. "/scripts/smart-translate.sh" }) end,
         { description = "translate any language → RU (RU → EN)", group = "tools" }),
-    awful.key({ modkey, "Shift" }, "F3", function() awful.spawn(HOME .. "/scripts/translate.sh en ru") end,
+    awful.key({ modkey, "Shift" }, "F3", function() run_on_selection({ HOME .. "/scripts/translate.sh", "en", "ru" }) end,
         { description = "translate RU→EN", group = "tools" }),
     -- Super+F2 / Super+Shift+F2 intentionally unbound (old PT↔RU translate).
-    awful.key({ modkey }, "k", function() awful.spawn(HOME .. "/scripts/ltrans.sh") end,
+    awful.key({ modkey }, "k", function() run_on_selection({ HOME .. "/scripts/ltrans.sh" }) end,
         { description = "punto switch (fix layout)", group = "tools" }),
     awful.key({ "Control", "Mod1" }, "r", function() awful.spawn("com.github.mohelm97.screenrecorder") end,
         { description = "screen recorder", group = "tools" }),
