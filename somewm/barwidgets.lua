@@ -541,9 +541,21 @@ local function world_column()
     return col
 end
 
+-- Height the notification list may take before it scrolls; set from the
+-- popup's height on open so the header (DND / Clear) always stays visible.
+local list_max_h = dpi(600)
+local HEADER_H = dpi(26)
+
 local function notif_column()
-    local list = wibox.layout.fixed.vertical()
+    local list = wibox.layout.overflow.vertical()
     list.spacing = dpi(6)
+    list.step = dpi(60)
+    list.scrollbar_width = dpi(4)
+    list.scrollbar_widget = wibox.widget {
+        color  = C.label,
+        shape  = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(2)) end,
+        widget = wibox.widget.separator,
+    }
     if #history == 0 then
         list:add(wibox.widget {
             markup = string.format('<span foreground="%s">No notifications</span>', C.label),
@@ -575,8 +587,13 @@ local function notif_column()
     }
 
     return wibox.widget {
-        header,
-        list,
+        { header, forced_height = HEADER_H, widget = wibox.container.background },
+        {
+            list,
+            strategy = "max",
+            height   = list_max_h,
+            widget   = wibox.container.constraint,
+        },
         spacing      = dpi(10),
         forced_width = NOTIF_W,
         layout       = wibox.layout.fixed.vertical,
@@ -711,12 +728,14 @@ local function toggle_popup(s)
     naughty.destroy_all_notifications(nil, naughty.notification_closed_reason.expired)
     cal_offset = 0
     popup.screen = s
-    popup.widget = popup_content()
     -- Position explicitly: awful.placement here lands at y=0 over the bar and
     -- ignores the border, pushing the popup past the right edge.
     local wa, bw = s.workarea, popup.border_width or 0
     local width = POPUP_W + 2 * bw
     popup.maximum_height = math.min(dpi(700), wa.height - dpi(12) - 2 * bw)
+    -- list gets what is left under margins (2x12), header and its spacing
+    list_max_h = popup.maximum_height - 2 * dpi(12) - HEADER_H - dpi(10)
+    popup.widget = popup_content()
     popup.x = wa.x + math.floor((wa.width - width) / 2)   -- centred, under the clock
     popup.y = wa.y + dpi(6)
     hide_all_tooltips()
