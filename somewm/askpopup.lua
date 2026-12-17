@@ -360,6 +360,7 @@ end
 
 local function submit(q)
     if not q or q:match("^%s*$") then return end
+    chat.draft = nil
     if chat.use_clip then
         awful.spawn.easy_async({ "wl-paste", "-n", "-t", "text" }, function(out)
             send(q, out:sub(1, cfg.max_clip))
@@ -369,24 +370,49 @@ local function submit(q)
     end
 end
 
+-- Ctrl+V: awful.prompt only pastes the X primary selection (Shift+Insert),
+-- so read the Wayland clipboard (async: wl-paste talks to this compositor)
+-- and restart the prompt with the text appended.
+local function paste()
+    awful.spawn.easy_async({ "wl-paste", "-n", "-t", "text" }, function(out)
+        if not (popup and popup.visible) or out == "" then return end
+        chat.draft = (chat.draft or "") .. out:sub(1, cfg.max_clip)
+        awful.keygrabber.stop()
+        start_prompt()
+    end)
+end
+
 start_prompt = function()
     if not (popup and popup.visible) then return end
-    awful.prompt.run {
+    -- awful.prompt puts the initial cursor at text:wlen()+1 (characters) but
+    -- edits by byte offsets: with non-ASCII text (Cyrillic, —, emoji) the
+    -- cursor lands mid-text and Backspace splits UTF-8 sequences. Make the
+    -- initial position a byte count while run() sets it up.
+    local wlen = string.wlen
+    string.wlen = function(str) return #str end
+    local ok, err = pcall(awful.prompt.run, {
         prompt       = string.format('<span foreground="%s">❯ </span>', C.accent),
         textbox      = prompt_box,
+        text         = chat.draft,   -- unsent text survives close/reopen and paste
         bg_cursor    = C.accent,
         exe_callback = submit,
+        changed_callback = function(cmd) chat.draft = cmd end,
         done_callback = function()
             -- Esc (or Enter on empty input) while idle closes the popup
             if not chat.running and popup and popup.visible and #chat.turns == 0 then
                 popup.visible = false
             end
         end,
-        keypressed_callback = function(mod, key)
+        keypressed_callback = function(mod, key, command)
             -- awful.prompt passes a set: { Control = true, ... }
             local ctrl, alt, shift = mod.Control, mod.Mod1, mod.Shift
-            local step = alt and cycle[require("kbfix").latin(key):lower()]
+            local latin = require("kbfix").latin(key):lower()
+            local step = alt and cycle[latin]
             if step then step(shift and -1 or 1); return true end
+            if (ctrl and latin == "v" and not alt) or (shift and key == "Insert") then
+                chat.draft = command
+                paste(); return true
+            end
             if key == "Escape" then
                 gears.timer.delayed_call(function() if popup then popup.visible = false end end)
             elseif key == "Prior" then
@@ -397,7 +423,9 @@ start_prompt = function()
                 copy_block(tonumber(key)); return true
             end
         end,
-    }
+    })
+    string.wlen = wlen
+    if not ok then error(err) end
 end
 
 -- Rows of pills, the active one framed. Click picks, scrolling steps, and
