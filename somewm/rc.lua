@@ -888,10 +888,15 @@ awful.keyboard.append_global_keybindings({
 
 -- Run a selection-reading hotkey script (ltrans/translate) "copy first":
 -- Firefox never publishes Ctrl+A selections as PRIMARY, so outside terminals
--- wait for Super+Shift release, clear CLIPBOARD, send Ctrl+C (keycodes: layout-
--- independent) and run the script with CLIP_COPIED=1 (clip.sh's
--- clip_selection_get reads CLIPBOARD, falls back to PRIMARY). Terminals keep
--- plain PRIMARY (Ctrl+C there is SIGINT).
+-- clear CLIPBOARD, send Ctrl+C right away and run the script with
+-- CLIP_COPIED=1 (clip.sh's clip_selection_get waits for the copy, falls back
+-- to PRIMARY). Terminals keep plain PRIMARY (Ctrl+C there is SIGINT).
+-- Super/Shift are still physically held at this point: fake-release them
+-- first so the app sees plain Ctrl+C (not Super+Ctrl+C or Ctrl+Shift+C =
+-- Firefox inspector). Safe: fake keys update the same xkb state as the real
+-- keyboard, releasing an unheld key is a no-op, and the later physical
+-- release is a no-op too. Not waiting for the user to let go of Super
+-- (a keygrabber did that before: ~1s of swallowed keys).
 local function run_on_selection(argv)
     local c = client.focus
     local cls = c and (c.class or ""):lower() or ""
@@ -900,45 +905,17 @@ local function run_on_selection(argv)
         awful.spawn(argv)
         return
     end
-    local fired = false
-    local dbg
-    local t_start = require("lgi").GLib.get_monotonic_time()
-    dbg = function(m)
-        local f = io.open("/tmp/claude-1000/s/427747194219/scratchpad/ror.log", "a")
-        if f then f:write(string.format("+%4dms %s\n", math.floor((require("lgi").GLib.get_monotonic_time() - t_start) / 1000), m)); f:close() end
-    end
-    dbg("start " .. cls)
-    awful.keygrabber {
-        autostart = true, timeout = 1.5,
-        -- wait until Super AND Shift are up (Ctrl+Shift+C = Firefox inspector)
-        keyreleased_callback = function(self, mods, key)
-            dbg("release " .. tostring(key) .. " mods=" .. table.concat(mods or {}, ","))
-            local held = {}
-            for _, m in ipairs(mods or {}) do held[m] = true end
-            if key:match("^Super") then held.Mod4 = nil end
-            if key:match("^Shift") then held.Shift = nil end
-            if not held.Mod4 and not held.Shift and self.is_running then self:stop() end
-        end,
-        -- awful.keygrabber's stop() is not idempotent (release events and the
-        -- timeout can each call it) → run the copy+script only once.
-        stop_callback = function()
-            dbg("stop_callback fired=" .. tostring(fired))
-            if fired then return end
-            fired = true
-            awful.spawn.easy_async({ "wl-copy", "--clear" }, function()
-                dbg("cleared")
-                if client.focus ~= c then return end   -- user moved on
-                root.fake_input("key_press", 37)        -- Control_L
-                root.fake_input("key_press", 54)        -- c
-                root.fake_input("key_release", 54)
-                root.fake_input("key_release", 37)
-                gears.timer.start_new(0.25, function()
-                    awful.spawn(gears.table.join({ "env", "CLIP_COPIED=1" }, argv))
-                    return false
-                end)
-            end)
-        end,
-    }
+    awful.spawn.easy_async({ "wl-copy", "--clear" }, function()
+        if client.focus ~= c then return end   -- user moved on
+        for _, kc in ipairs({ 133, 134, 50, 62 }) do   -- Super_L/R, Shift_L/R
+            root.fake_input("key_release", kc)
+        end
+        root.fake_input("key_press", 37)        -- Control_L
+        root.fake_input("key_press", 54)        -- c (keycode: layout-independent)
+        root.fake_input("key_release", 54)
+        root.fake_input("key_release", 37)
+        awful.spawn(gears.table.join({ "env", "CLIP_COPIED=1" }, argv))
+    end)
 end
 
 -- custom shortcuts (from GNOME custom-keybindings)
