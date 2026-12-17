@@ -766,7 +766,7 @@ local ask = require("askpopup").new {
     tools_on = "Tools: read-only", tools_off = "Tools: off",
     tools_tip = "Let quick-ask read files and search the web (" .. cfg.ro_tools .. ")",
     on_open = function() if panel and panel.visible then panel.visible = false end end,
-    command = function(chat, prompt_text)
+    command = function(chat, prompt_text, images)
         local tools = chat.use_tools and cfg.ro_tools or cfg.tools
         local args = { "claude", "-p", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--tools", tools }
@@ -779,8 +779,16 @@ local ask = require("askpopup").new {
         if model == nil or model == "default" then model = cfg.model end
         if model then table.insert(args, "--model"); table.insert(args, model) end
         if chat.sid then table.insert(args, "--resume"); table.insert(args, chat.sid) end
-        table.insert(args, "--")
-        table.insert(args, prompt_text)
+        -- images go in as base64 blocks of a stream-json message on stdin
+        local input
+        if images and #images > 0 then
+            table.insert(args, "--input-format"); table.insert(args, "stream-json")
+            input = { "python3", "-I", gears.filesystem.get_configuration_dir() .. "claude-image-input.py", prompt_text }
+            for _, f in ipairs(images) do table.insert(input, f) end
+        else
+            table.insert(args, "--")
+            table.insert(args, prompt_text)
+        end
 
         local jq = [[
 if .type == "system" and .subtype == "init" then "S " + .session_id
@@ -791,7 +799,7 @@ elif .type == "stream_event" and .event.type == "content_block_start" and .event
 elif .type == "result" then "R " + (.subtype // "") + " " + ((.is_error // false) | tostring) + " "
   + ((.result // "") | tostring | gsub("\n"; "\u001f"))
 else empty end]]
-        return args, jq
+        return args, jq, input
     end,
 }
 M.toggle, M.ask = ask.toggle, ask.ask

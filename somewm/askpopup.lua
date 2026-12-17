@@ -54,7 +54,8 @@ function P.new(o)
 local M, C, cfg = {}, o.C, o.cfg
 
 local chat = { turns = {}, sid = nil, running = false, use_clip = false, pid = nil,
-               model_i = 1, use_tools = false, effort = o.effort }
+               model_i = 1, use_tools = false, effort = o.effort,
+               images = {} }   -- pasted image files waiting for the next question
 local popup, transcript_box, prompt_box, status_box, codebar, stop_btn
 
 -- Minimal markdown → Pango: ```code```, `code`, **bold**, # headings.
@@ -119,7 +120,9 @@ local function transcript_markup()
         if t.role == "user" then
             parts[#parts + 1] = string.format('<span foreground="%s">You</span>  %s%s',
                 C.brand, esc(t.text),
-                t.clip and string.format(' <span foreground="%s" size="small">(+clipboard)</span>', C.idle) or "")
+                (t.clip and string.format(' <span foreground="%s" size="small">(+clipboard)</span>', C.idle) or "")
+                .. (t.images and string.format(' <span foreground="%s" size="small">(+%d image%s)</span>',
+                    C.idle, t.images, t.images > 1 and "s" or "") or ""))
         else
             local body = t.text ~= "" and md_to_markup(t.text, i == last_a) or
                 string.format('<span foreground="%s">…</span>', C.idle)
@@ -140,6 +143,12 @@ local function set_status(text)
 end
 
 local function idle_status()
+    local n = #chat.images
+    if n > 0 then
+        set_status(string.format("📎 %d image%s attached · Backspace on an empty prompt removes the last",
+            n, n > 1 and "s" or ""))
+        return
+    end
     set_status(chat.sid and ("session " .. chat.sid:sub(1, 8) .. " · follow-ups continue it") or "")
 end
 
@@ -255,6 +264,7 @@ local function kill_running()
 end
 
 local start_prompt   -- forward decl
+local editor         -- lineedit handle of the open prompt
 local cycle = {}     -- Alt+key in the prompt -> function(step)
 
 local function stop_answer()
@@ -287,7 +297,10 @@ local function send(question, clip)
     line_h, line_h_n = {}, 0
     chat.gen = (chat.gen or 0) + 1
     local gen = chat.gen
-    table.insert(chat.turns, { role = "user", text = question, clip = clip and clip ~= "" })
+    local images = chat.images
+    chat.images = {}
+    table.insert(chat.turns, { role = "user", text = question, clip = clip and clip ~= "",
+                               images = #images > 0 and #images or nil })
     local answer = { role = "assistant", text = "" }
     table.insert(chat.turns, answer)
     update_transcript()
@@ -298,11 +311,16 @@ local function send(question, clip)
     -- become \x1f and are restored here.
     --   S session id · D text · P text as a new paragraph · T tool name
     --   I status · R subtype is_error text · E anything that is not JSON
-    local args, jq = o.command(chat, prompt_text)
-    local quoted = {}
-    for i, a in ipairs(args) do quoted[i] = "'" .. a:gsub("'", "'\\''") .. "'" end
-    local cmd = "cd '" .. cfg.ask_cwd:gsub("'", "'\\''") .. "' && " .. table.concat(quoted, " ")
-        .. " </dev/null 2>&1 | jq --unbuffered -R -r 'fromjson? // (\"E \" + .) | if type == \"object\" then (" .. jq:gsub("'", "'\\''") .. ") else . end'"
+    -- input: optional argv whose stdout becomes the command's stdin
+    local args, jq, input = o.command(chat, prompt_text, images)
+    local function sh_join(list)
+        local quoted = {}
+        for i, a in ipairs(list) do quoted[i] = "'" .. a:gsub("'", "'\\''") .. "'" end
+        return table.concat(quoted, " ")
+    end
+    local cmd = "cd '" .. cfg.ask_cwd:gsub("'", "'\\''") .. "' && "
+        .. (input and sh_join(input) .. " | " .. sh_join(args) or sh_join(args) .. " </dev/null")
+        .. " 2>&1 | jq --unbuffered -R -r 'fromjson? // (\"E \" + .) | if type == \"object\" then (" .. jq:gsub("'", "'\\''") .. ") else . end'"
 
     local got_result = false
     chat.pid = awful.spawn.with_line_callback({ "sh", "-c", cmd }, {
@@ -373,49 +391,70 @@ end
 -- Ctrl+V: awful.prompt only pastes the X primary selection (Shift+Insert),
 -- so read the Wayland clipboard (async: wl-paste talks to this compositor)
 -- and restart the prompt with the text appended.
-local function paste()
+-- Clipboard with text in it pastes the text; one with only an image (a
+-- screenshot, "Copy image" in a browser) attaches it to the next question.
+local IMG_DIR = gears.filesystem.get_cache_dir() .. "quickask/"
+local IMG_TYPES = { ["image/png"] = "png", ["image/jpeg"] = "jpg", ["image/webp"] = "webp", ["image/gif"] = "gif" }
+
+local function paste_text()
     awful.spawn.easy_async({ "wl-paste", "-n", "-t", "text" }, function(out)
         if not (popup and popup.visible) or out == "" then return end
-        chat.draft = (chat.draft or "") .. out:sub(1, cfg.max_clip)
-        awful.keygrabber.stop()
-        start_prompt()
+        -- a copied line often ends in a newline: don't start a blank second line
+        if editor and editor.active then editor:insert((out:sub(1, cfg.max_clip):gsub("[\r\n]+$", ""))) end
     end)
 end
 
+local function paste_image(mime)
+    local file = string.format("%s%s-%d-%d.%s", IMG_DIR, o.key or "ask", os.time(), #chat.images + 1, IMG_TYPES[mime])
+    -- drop images older than a day (sent ones are only needed while the CLI starts)
+    local script = 'mkdir -p "$1" && find "$1" -type f -mmin +1440 -delete; wl-paste -t "$2" > "$3" && [ -s "$3" ]'
+    awful.spawn.easy_async({ "sh", "-c", script, "sh", IMG_DIR, mime, file }, function(_, _, _, code)
+        if code ~= 0 then set_status("could not read the image from the clipboard") return end
+        table.insert(chat.images, file)
+        if not chat.running then idle_status() end
+    end)
+end
+
+local function paste()
+    awful.spawn.easy_async({ "wl-paste", "--list-types" }, function(out)
+        if not (popup and popup.visible) then return end
+        local has_text, image = false, nil
+        for t in out:gmatch("[^\n]+") do
+            if t:match("^text/plain") or t == "UTF8_STRING" or t == "STRING" then has_text = true end
+            if IMG_TYPES[t] and not image then image = t end
+        end
+        if image and not has_text then paste_image(image) else paste_text() end
+    end)
+end
+
+
 start_prompt = function()
     if not (popup and popup.visible) then return end
-    -- awful.prompt puts the initial cursor at text:wlen()+1 (characters) but
-    -- edits by byte offsets: with non-ASCII text (Cyrillic, —, emoji) the
-    -- cursor lands mid-text and Backspace splits UTF-8 sequences. Make the
-    -- initial position a byte count while run() sets it up.
-    local wlen = string.wlen
-    string.wlen = function(str) return #str end
-    local ok, err = pcall(awful.prompt.run, {
+    if editor then editor:stop() end
+    editor = require("lineedit").run {
         prompt       = string.format('<span foreground="%s">❯ </span>', C.accent),
         textbox      = prompt_box,
-        text         = chat.draft,   -- unsent text survives close/reopen and paste
-        bg_cursor    = C.accent,
-        exe_callback = submit,
-        changed_callback = function(cmd) chat.draft = cmd end,
-        done_callback = function()
-            -- Esc (or Enter on empty input) while idle closes the popup
-            if not chat.running and popup and popup.visible and #chat.turns == 0 then
-                popup.visible = false
-            end
-        end,
-        keypressed_callback = function(mod, key, command)
-            -- awful.prompt passes a set: { Control = true, ... }
+        text         = chat.draft,   -- unsent text survives close/reopen
+        cursor_color = C.accent,
+        on_submit    = submit,
+        on_change    = function(t) chat.draft = t end,
+        on_cancel    = function() if popup then popup.visible = false end end,
+        on_key = function(mod, key, text)
             local ctrl, alt, shift = mod.Control, mod.Mod1, mod.Shift
             local latin = require("kbfix").latin(key):lower()
             local step = alt and cycle[latin]
             if step then step(shift and -1 or 1); return true end
             if (ctrl and latin == "v" and not alt) or (shift and key == "Insert") then
-                chat.draft = command
                 paste(); return true
             end
-            if key == "Escape" then
-                gears.timer.delayed_call(function() if popup then popup.visible = false end end)
-            elseif key == "Prior" then
+            if (key == "Return" or key == "KP_Enter") and not shift and text:match("^%s*$") then
+                return true   -- nothing to send
+            end
+            if key == "BackSpace" and text == "" and #chat.images > 0 then
+                table.remove(chat.images)
+                idle_status(); return true
+            end
+            if key == "Prior" then
                 scroll(chat.page or 10); return true
             elseif key == "Next" then
                 scroll(-(chat.page or 10)); return true
@@ -423,9 +462,7 @@ start_prompt = function()
                 copy_block(tonumber(key)); return true
             end
         end,
-    })
-    string.wlen = wlen
-    if not ok then error(err) end
+    }
 end
 
 -- Rows of pills, the active one framed. Click picks, scrolling steps, and
@@ -631,8 +668,11 @@ end
 M.hide = function() if popup then popup.visible = false end end
 M.set_border = function(color) if popup then popup.border_color = color end end
 M._scroll = function(n) scroll(n) end
+M._chat = chat   -- test hook
+M._editor = function() return editor end   -- test hook
 all[M] = true
 return M
 end
 
+P._all = all   -- test hook
 return P

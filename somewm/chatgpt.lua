@@ -273,7 +273,7 @@ local ask = askpopup.new {
     efforts_tip = "How long it thinks: higher is better on hard questions, slower, and uses more of the plan limit",
     on_open = function() if panel then panel.visible = false end end,
     on_done = function() refresh("full") end,
-    command = function(chat, prompt)
+    command = function(chat, prompt, images)
         local args = { "codex", "exec", "--json", "--skip-git-repo-check", "-s", "read-only",
             "-c", string.format('web_search="%s"', chat.use_tools and "live" or "disabled"),
             "-c", string.format('model_reasoning_effort="%s"', chat.effort),
@@ -283,6 +283,7 @@ local ask = askpopup.new {
         local model = cfg.models[chat.model_i]
         if model and model ~= "default" then gears.table.merge(args, { "-m", model }) end
         if chat.sid then gears.table.merge(args, { "resume", chat.sid }) end
+        for _, f in ipairs(images or {}) do gears.table.merge(args, { "-i", f }) end   -- after `resume`: its own -i
         gears.table.merge(args, { "--", prompt })
         return args, [[
 if .type == "thread.started" then "S " + .thread_id
