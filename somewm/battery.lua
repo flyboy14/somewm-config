@@ -169,12 +169,13 @@ end
 -- Scroll = brightness. A touchpad swipe sends ~30-40 wheel events, so one
 -- step needs several in the same direction (same idea as volume.lua).
 -- rc.lua sets M.on_brightness(delta_pct).
-local SCROLL_EVENTS, SCROLL_STEP = 4, 2
+local SCROLL_EVENTS, SCROLL_STEP = 2, 2   -- 2 events per 2%: twice the old 4
 local GLib = require("lgi").GLib
 local acc, acc_dir, acc_at = 0, 0, 0
 local function scroll(dir)
     local now = GLib.get_monotonic_time() / 1e6
-    if dir ~= acc_dir or now - acc_at > 1 then acc, acc_dir = 0, dir end
+    -- a new gesture steps on its first event (no wind-up before anything moves)
+    if dir ~= acc_dir or now - acc_at > 1 then acc, acc_dir = SCROLL_EVENTS - 1, dir end
     acc_at, acc = now, acc + 1
     if acc < SCROLL_EVENTS then return end
     acc = 0

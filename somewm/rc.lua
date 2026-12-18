@@ -1276,9 +1276,24 @@ local function set_brightness(delta_pct, flat)
     local step = math.floor(max * delta_pct * mult / 100)
     local new = math.max(math.floor(max * 0.01), math.min(max, cur + step))
     bright.target = new
-    awful.spawn({ "busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
-        "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", "intel_backlight", tostring(new) })
+    -- OSD first (drawn on the next frame), then apply: a direct logind D-Bus
+    -- call (~1-2 ms, in order) instead of forking busctl per step, whose
+    -- concurrent processes could also land out of order on fast presses
     osd.show("brightness", new * 100 / max)
+    local lgi_ = require("lgi")
+    local Gio_ = lgi_.Gio
+    if bright.bus == nil then
+        local ok, b = pcall(Gio_.bus_get_sync, Gio_.BusType.SYSTEM)
+        bright.bus = ok and b or false
+    end
+    local ok, res = false, nil
+    if bright.bus then ok, res = pcall(bright.bus.call_sync, bright.bus, "org.freedesktop.login1",
+        "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetBrightness",
+        GLib_.Variant("(ssu)", { "backlight", "intel_backlight", new }), nil, Gio_.DBusCallFlags.NONE, 200, nil) end
+    if not (ok and res) then   -- lgi returns nil, err on a D-Bus error
+        awful.spawn({ "busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+            "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", "intel_backlight", tostring(new) })
+    end
 end
 battery.on_brightness = function(delta) set_brightness(delta, true) end
 
