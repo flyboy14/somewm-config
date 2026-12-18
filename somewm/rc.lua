@@ -777,7 +777,8 @@ screen.connect_signal("request::desktop_decoration", function(s)
         }
     }
 
-    s.mywibox._text_lift = dpi(2)   -- bartext.lua: lift text ~1px to the icons' centre
+    s.mywibox._text_lift = dpi(2)
+    ui.column_hits(s.mywibox)       -- top screen edge still hovers/clicks/scrolls the pills   -- bartext.lua: lift text ~1px to the icons' centre
 
     -- Bottom bar: open-app tabs for the current workspace
     s.mytaskbar = awful.wibar {

@@ -221,6 +221,21 @@ function M.hover(w, opts)
     return M.hover_attach(wibox.container.background(inner), opts)
 end
 
+-- Hit-test a horizontal bar by column: pointer events anywhere in the bar's
+-- height (incl. the screen-edge row above the pills' 3px insets) go to the
+-- widget at that x, as if the pointer were on the bar's vertical centre.
+-- Covers hover (popups), clicks and scrolls: both drawable paths use find_widgets.
+function M.column_hits(wb)
+    local d = wb._drawable
+    if not d or d._column_hits then return wb end
+    local orig = d.find_widgets
+    d.find_widgets = function(self, x, _)
+        return orig(self, x, math.floor(wb.height / 2))
+    end
+    d._column_hits = true
+    return wb
+end
+
 function M.rounded(r)
     return function(cr, w, h) gears.shape.rounded_rect(cr, w, h, r) end
 end
