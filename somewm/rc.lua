@@ -1299,11 +1299,11 @@ end
 -- media / hardware (GNOME volume-step 6)
 local FN_WINDOW, fn_at, f1_muting = 0.3, 0, false
 awful.keyboard.append_global_keybindings({
-    awful.key({}, "XF86AudioRaiseVolume", throttled(function() osd.volume("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 6%+") end),
+    awful.key({}, "XF86AudioRaiseVolume", throttled(function() osd.volume_step(6, 1.0) end),
         { description = "volume up", group = "media" }),
-    awful.key({}, "XF86AudioLowerVolume", throttled(function() osd.volume("wpctl set-volume @DEFAULT_AUDIO_SINK@ 6%-") end),
+    awful.key({}, "XF86AudioLowerVolume", throttled(function() osd.volume_step(-6) end),
         { description = "volume down", group = "media" }),
-    awful.key({}, "XF86AudioMute", function() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end,
+    awful.key({}, "XF86AudioMute", function() osd.volume_mute_toggle() end,
         { description = "mute", group = "media" }),
     -- This ThinkPad's Fn+F1 arrives as XF86WakeUp (the Fn key itself, sometimes
     -- twice) immediately followed by a plain F1. Fn only arms; F1 within
@@ -1315,7 +1315,7 @@ awful.keyboard.append_global_keybindings({
         if f1_muting then return end                  -- held Fn+F1: ignore repeats
         if now - fn_at < FN_WINDOW then
             f1_muting, fn_at = true, 0
-            osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
+            osd.volume_mute_toggle()
         else
             root.fake_input("key_press", 67)          -- X keycode of F1 (evdev 59 + 8)
             root.fake_input("key_release", 67)

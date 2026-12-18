@@ -25,7 +25,7 @@ local C = {
     dim = P.dim,
     red = P.red,
 }
-local cfg = { mixer = "pwvucontrol", mixer_pats = { "pwvucontrol", "pavucontrol" }, step = 6, scroll_step = 3, scroll_events = 8, max = 1.0, show_percent = true }
+local cfg = { mixer = "pwvucontrol", mixer_pats = { "pwvucontrol", "pavucontrol" }, step = 6, scroll_step = 3, scroll_events = 4, max = 1.0, show_percent = true }
 
 local icon_dir = gears.filesystem.get_configuration_dir() .. "icons/"
 local function icon(name, color)
@@ -76,6 +76,7 @@ local function render()
 end
 
 function M.refresh()
+    local gen = osd.volume_gen()   -- -1 while an OSD volume change is being applied
     awful.spawn.easy_async_with_shell(STATE_CMD, function(out)
         local def_sink, def_src
         local sinks, sources = {}, {}
@@ -96,6 +97,15 @@ function M.refresh()
         for _, s in ipairs(sinks) do
             if s.name == def_sink then st.pct, st.muted, st.sink_desc = s.pct, s.muted, s.desc end
         end
+        -- a read that raced an OSD change is stale: keep the OSD's target;
+        -- otherwise hand the real state to the OSD cache
+        if st.pct ~= nil then
+            if gen == -1 or gen ~= osd.volume_gen() then
+                st.pct, st.muted = osd.volume_state()
+            else
+                osd.note_volume(st.pct, st.muted)
+            end
+        end
         local was_muted = st.mic_muted
         st.mic_muted, st.source_desc = false, nil
         for _, s in ipairs(sources) do
@@ -107,27 +117,27 @@ function M.refresh()
     end)
 end
 
-local function change(arg)
-    osd.volume("wpctl set-volume -l " .. cfg.max .. " @DEFAULT_AUDIO_SINK@ " .. arg)
-end
-function M.up()   change(cfg.step .. "%+") end
-function M.down() change(cfg.step .. "%-") end
+local function change(delta) osd.volume_step(delta, cfg.max) end
+function M.up()   change(cfg.step) end
+function M.down() change(-cfg.step) end
 -- Scrolling: a touchpad swipe sends ~30-40 wheel events, so one volume step
 -- (scroll_step %) needs scroll_events events in the same direction. The count
--- resets on a direction change or after 1s without scrolling.
+-- resets on a direction change or after 1s without scrolling; the first
+-- event of a new gesture steps at once.
 local GLib = require("lgi").GLib
 local acc, acc_dir, acc_at = 0, 0, 0
 local function scroll(dir)
     local now = GLib.get_monotonic_time() / 1e6
-    if dir ~= acc_dir or now - acc_at > 1 then acc, acc_dir = 0, dir end
+    -- a new gesture steps on its first event (no wind-up before anything moves)
+    if dir ~= acc_dir or now - acc_at > 1 then acc, acc_dir = cfg.scroll_events - 1, dir end
     acc_at, acc = now, acc + 1
     if acc < cfg.scroll_events then return end
     acc = 0
-    change(cfg.scroll_step .. (dir > 0 and "%+" or "%-"))
+    change(dir > 0 and cfg.scroll_step or -cfg.scroll_step)
 end
 local function scroll_up()   scroll(1) end
 local function scroll_down() scroll(-1) end
-function M.toggle_mute() osd.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end
+function M.toggle_mute() osd.volume_mute_toggle() end
 function M.mic_muted() return st.mic_muted end   -- for the clock panel's Privacy card
 function M.toggle_mic() osd.mic("pactl set-source-mute @DEFAULT_SOURCE@ toggle") end
 -- run-or-raise: an open mixer is pulled to the current workspace and raised;
@@ -220,6 +230,12 @@ function M.setup(args)
     if started then return end
     started = true
     awesome.connect_signal("sharedetect::mic", function() render() end)
+    -- OSD volume change: show it on the bar at once (the pactl read follows)
+    awesome.connect_signal("osd::volume", function(pct, muted)
+        if st.pct == nil then return end
+        st.pct, st.muted = pct, muted
+        render()
+    end)
 
     local pending = gears.timer { timeout = 0.15, single_shot = true, callback = M.refresh }
     local pid, dying

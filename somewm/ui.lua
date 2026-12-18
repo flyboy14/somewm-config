@@ -103,13 +103,30 @@ function M.read_file(path)
     return s
 end
 
+-- Render an SVG (vector, recoloured) at exactly size x size pixels, so the
+-- imagebox blits it 1:1. Loading the 24px bitmap and letting a bigger box
+-- scale it (e.g. 24 -> 26) resamples it and blurs the strokes.
+function M.svg_icon(path, size, color)
+    local lgi = require("lgi")
+    local data = M.read_file(path)
+    local ok, handle = pcall(lgi.Rsvg.Handle.new_from_data, data or "")
+    if not (data and ok and handle) then
+        return gears.color.recolor_image(gears.surface.load_uncached(path), color)
+    end
+    local surf = lgi.cairo.ImageSurface(lgi.cairo.Format.ARGB32, size, size)
+    handle:render_document(lgi.cairo.Context(surf), lgi.Rsvg.Rectangle { x = 0, y = 0, width = size, height = size })
+    return gears.color.recolor_image(surf, color)
+end
+
 -- Stack several recoloured SVGs (same size) into one surface, e.g. a dim
--- speaker with a red "x":  ui.layered_icon(dir, {{"a", fg}, {"b", red}})
-function M.layered_icon(dir, layers)
+-- speaker with a red "x":  ui.layered_icon(dir, {{"a", fg}, {"b", red}}, size)
+-- size: render the layers as vectors at that pixel size (ui.svg_icon)
+function M.layered_icon(dir, layers, size)
     local cairo = require("lgi").cairo
     local out, cr
     for _, l in ipairs(layers) do
-        local s = gears.color.recolor_image(gears.surface.load_uncached(dir .. l[1] .. ".svg"), l[2])
+        local s = size and M.svg_icon(dir .. l[1] .. ".svg", size, l[2])
+            or gears.color.recolor_image(gears.surface.load_uncached(dir .. l[1] .. ".svg"), l[2])
         if not out then
             local w, h = gears.surface.get_size(s)
             out = cairo.ImageSurface(cairo.Format.ARGB32, w, h)

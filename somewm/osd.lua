@@ -24,13 +24,17 @@ local C = {
 require("ui").bind(C, "accent")
 local TIMEOUT = 1.5
 
+-- Icons are rendered as vectors at exactly the imagebox size (crisp, no
+-- bitmap scaling). 24 = the icons' own grid: 2px strokes stay pixel-aligned.
+local ICON_SIZE = dpi(24)
 local icon_dir = gears.filesystem.get_configuration_dir() .. "icons/"
 local function icon(name, color)
-    return gears.color.recolor_image(gears.surface.load_uncached(icon_dir .. name .. ".svg"), color)
+    return require("ui").svg_icon(icon_dir .. name .. ".svg", ICON_SIZE, color)
 end
 local ICONS = {
     volume      = icon("osd-volume", C.fg),
-    volume_mute = require("ui").layered_icon(icon_dir, { { "volume-mute-speaker", C.dim }, { "volume-mute-x", C.red } }),
+    volume_mute = require("ui").layered_icon(icon_dir,
+        { { "volume-mute-speaker", C.dim }, { "volume-mute-x", C.red } }, ICON_SIZE),
     brightness  = icon("osd-brightness", C.fg),
     mic         = icon("osd-mic", C.fg),
     mic_off     = icon("osd-mic-off", C.red),
@@ -41,7 +45,7 @@ local ICONS = {
 }
 
 local img = wibox.widget { widget = wibox.widget.imagebox, resize = true,
-    forced_width = dpi(26), forced_height = dpi(26) }
+    forced_width = ICON_SIZE, forced_height = ICON_SIZE, valign = "center", halign = "center" }
 local bar = wibox.widget {
     widget           = wibox.widget.progressbar,
     max_value        = 100,
@@ -171,12 +175,76 @@ function M.kbd_layout(text)
     hide_timer:again()
 end
 
+-- Volume: optimistic. The OSD (and the bar, via "osd::volume") shows the new
+-- value in the same Lua tick as the key press; wpctl applies it afterwards,
+-- one process at a time (a burst of presses coalesces into the latest target).
+-- vol.pct/muted = target state; volume.lua feeds the real state in through
+-- M.note_volume, and drops reads that raced an apply (M.volume_gen()).
+local vol = { pct = nil, muted = false, busy = false, gen = 0, sent_pct = nil, sent_muted = nil }
+
+function M.note_volume(pct, muted)
+    if vol.busy then return end
+    vol.pct, vol.muted = pct, muted
+    vol.sent_pct, vol.sent_muted = pct, muted
+end
+function M.volume_gen() return vol.busy and -1 or vol.gen end
+function M.volume_state() return vol.pct, vol.muted end
+
+local function apply()
+    if vol.busy then return end
+    local parts = {}
+    if vol.pct ~= vol.sent_pct then
+        parts[#parts + 1] = string.format("wpctl set-volume @DEFAULT_AUDIO_SINK@ %.2f", vol.pct / 100)
+    end
+    if vol.muted ~= vol.sent_muted then
+        parts[#parts + 1] = "wpctl set-mute @DEFAULT_AUDIO_SINK@ " .. (vol.muted and 1 or 0)
+    end
+    if #parts == 0 then return end
+    vol.busy = true
+    vol.sent_pct, vol.sent_muted = vol.pct, vol.muted
+    awful.spawn.easy_async_with_shell(table.concat(parts, "; "), function()
+        vol.busy = false
+        vol.gen = vol.gen + 1
+        apply()   -- presses that came in meanwhile
+    end)
+end
+
+local function announce()
+    M.show("volume", vol.pct, vol.muted)
+    awesome.emit_signal("osd::volume", vol.pct, vol.muted)
+end
+
+-- delta in percent; max: upper limit as a fraction (1.0 = 100%), raise only
+function M.volume_step(delta, max)
+    if not vol.pct then
+        return M.volume(string.format("wpctl set-volume %s @DEFAULT_AUDIO_SINK@ %d%%%s",
+            max and ("-l " .. max) or "", math.abs(delta), delta >= 0 and "+" or "-"))
+    end
+    local p = vol.pct + delta
+    if delta > 0 and max then p = math.min(p, math.max(vol.pct, max * 100)) end
+    vol.pct = math.max(0, math.floor(p + 0.5))
+    announce()
+    apply()
+end
+
+function M.volume_mute_toggle()
+    if not vol.pct then return M.volume("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") end
+    vol.muted = not vol.muted
+    announce()
+    apply()
+end
+
 -- Run a volume-changing command (or none), then show the sink state.
+-- (Slow path: used until the state is known, and for arbitrary commands.)
 function M.volume(cmd)
     local q = "wpctl get-volume @DEFAULT_AUDIO_SINK@"
     awful.spawn.easy_async_with_shell((cmd and (cmd .. "; ") or "") .. q, function(out)
         local v = tonumber(out:match("Volume:%s*([%d%.]+)"))
-        if v then M.show("volume", v * 100, out:find("MUTED") ~= nil) end
+        if v then
+            local muted = out:find("MUTED") ~= nil
+            M.note_volume(math.floor(v * 100 + 0.5), muted)
+            M.show("volume", v * 100, muted)
+        end
     end)
 end
 
