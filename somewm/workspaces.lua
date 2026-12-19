@@ -53,6 +53,7 @@ M.static = {
 M.pinned = {
     ["vlc"]              = "media",
     ["org.videolan.vlc"] = "media",
+    ["rqbit-desktop"]    = "etc",
 }
 
 local memfile = gears.filesystem.get_cache_dir() .. "workspace-memory"
