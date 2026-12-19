@@ -245,6 +245,7 @@ netw.setup { terminal = terminal }
 local volume = require("volume")   -- volume icon + device menu (volume.lua)
 volume.setup { mixer = "pwvucontrol" }
 require("sharedetect").setup()   -- Do Not Disturb while the screen is shared (sharedetect.lua)
+require("dndsound").setup()       -- DND also mutes Slack/Telegram/Viber sounds + ringtones (dndsound.lua)
 local clipboard = require("clipboard")   -- cliphist history + Alt+F3 picker (clipboard.lua)
 clipboard.setup()
 barwidgets.setup { terminal = terminal }
