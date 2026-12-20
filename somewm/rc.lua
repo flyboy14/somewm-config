@@ -89,6 +89,10 @@ local function switch_theme(name)
 end
 
 beautiful.init(gears.filesystem.get_themes_dir() .. theme_name .. "/theme.lua")
+-- No busy "watch" root cursor on awful.spawn: on Wayland the startup token is
+-- only consumed by GUI apps that activate with it, so CLI spawns (wl-copy,
+-- notify-send, ...) left a frozen watch cursor on the wallpaper for 20s.
+beautiful.enable_spawn_cursor = false
 -- Base background = Worker file manager's (palette 0, #1f1f1f): every theme
 -- colour equal to the theme's bg_normal (incl. "<bg>00"-style alpha variants)
 -- is swapped, so wibar/tasklist/notifications/popups all follow.
