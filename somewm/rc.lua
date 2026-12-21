@@ -89,9 +89,11 @@ local function switch_theme(name)
 end
 
 beautiful.init(gears.filesystem.get_themes_dir() .. theme_name .. "/theme.lua")
--- No busy "watch" root cursor on awful.spawn: on Wayland the startup token is
+-- Built-in spawn cursor off: it showed "watch" for EVERY awful.spawn and, on
+-- Wayland, the startup token is
 -- only consumed by GUI apps that activate with it, so CLI spawns (wl-copy,
--- notify-send, ...) left a frozen watch cursor on the wallpaper for 20s.
+-- notify-send, ...) left a frozen watch cursor for 20s. spawncursor.lua
+-- does it for GUI apps only.
 beautiful.enable_spawn_cursor = false
 -- Base background = Worker file manager's (palette 0, #1f1f1f): every theme
 -- colour equal to the theme's bg_normal (incl. "<bg>00"-style alpha variants)
@@ -321,6 +323,7 @@ spawn_unless_running("swayidle", "swayidle -w before-sleep 'somewm-client lock'"
 awesome.set_idle_timeout("auto-lock", 600, function() awesome.lock() end)
 awesome.set_idle_timeout("screen-off", 660, function() awesome.dpms_off() end)
 require("cursorhide").setup()   -- hide the mouse cursor after 4s without motion
+require("spawncursor").setup()  -- busy wallpaper cursor only while a GUI app starts
 -- Mod4+Shift+i: pause auto-lock / screen-off (presenting, reading)
 awful.keyboard.append_global_keybindings({ awful.key {
     modifiers = { modkey, "Shift" }, key = "i",
