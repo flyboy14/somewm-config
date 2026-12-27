@@ -7,7 +7,12 @@
 -- persist in ~/.cache/somewm/kb-layout-per-app across restarts.
 local gears = require("gears")
 
-local M = { default = 0 }
+local M = {
+    default = 0,
+    -- Always start in this group on focus, never remembered: these apps have
+    -- single-letter hotkeys that don't work in ru (VLC "f" = fullscreen).
+    pinned = { ["vlc"] = 0, ["org.videolan.vlc"] = 0 },
+}
 
 local file = gears.filesystem.get_cache_dir() .. "kb-layout-per-app"
 local per_app = {}
@@ -50,7 +55,7 @@ function M.setup(args)
     -- also lands here, but then it just re-saves the same value.
     awesome.connect_signal("xkb::group_changed", function()
         local k = app_key(client.focus)
-        if not k then return end
+        if not k or M.pinned[k] then return end
         local g = awesome.xkb_get_layout_group()
         if per_app[k] ~= g then
             per_app[k] = g
@@ -62,7 +67,7 @@ function M.setup(args)
     client.connect_signal("focus", function(c)
         local k = app_key(c)
         if not k then return end
-        local g = per_app[k] or M.default
+        local g = M.pinned[k] or per_app[k] or M.default
         if g ~= awesome.xkb_get_layout_group() then
             require("osd").kbd_quiet()   -- automatic restore: no OSD
             awesome.xkb_set_layout_group(g)
