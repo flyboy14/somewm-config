@@ -756,12 +756,12 @@ screen.connect_signal("request::desktop_decoration", function(s)
             },
             {
                 layout = wibox.layout.fixed.horizontal,
-                spacing = dpi(10),
+                spacing = dpi(2),   -- ChatGPT, Claude and the tray sit close together
                 ui.hover(chatgpt.widget(), { inset = 3, pad = 3, key = "chatgpt" }),
                 ui.hover(claude.widget(), { inset = 3, pad = 3, key = "claude" }),
                 {   -- each tray icon gets a hover highlight (traystyle.hoverable)
                     require("traystyle").hoverable(wibox.widget { base_size = dpi(16), widget = wibox.widget.systray }),
-                    top = dpi(3), bottom = dpi(3), left = dpi(5), right = dpi(1),
+                    top = dpi(3), bottom = dpi(3), left = dpi(2), right = dpi(9),
                     widget = wibox.container.margin,
                 },
                 {   -- spacing 2 + pad 3 each side keeps the old 8px rhythm
@@ -780,7 +780,7 @@ screen.connect_signal("request::desktop_decoration", function(s)
                 {   -- layout icon at 16px, same as the status icons
                     ui.hover(wibox.widget { s.mylayoutbox, top = dpi(5), bottom = dpi(5), left = dpi(3), right = dpi(3),
                                widget = wibox.container.margin }, { inset = 3 }),
-                    left = dpi(1), right = dpi(5),
+                    left = dpi(9), right = dpi(5),
                     widget = wibox.container.margin,
                 },
             },
@@ -1217,6 +1217,7 @@ end
 require("appswitch").setup { modkey = modkey }
 -- Win alone (tap) = app launcher, like GNOME; Win+anything is unaffected (winkey.lua)
 require("winkey").setup { action = function() require("launcher").toggle() end }
+gears.timer.start_new(4, function() require("launcher").preload(); return false end)   -- icons, so scrolling is smooth from the start
 -- Windows that send no icon (Tilix on Wayland) get one from their .desktop
 -- file + icon theme, for the taskbar and the switcher (iconfix.lua).
 require("iconfix").setup { theme = "zafiro-dark" }

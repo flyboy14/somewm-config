@@ -230,7 +230,11 @@ function M.metrics()
         end,
     }
     w:buttons {
-        awful.button({}, 1, function() awful.spawn({ cfg.terminal, "-e", "htop" }) end),
+        awful.button({}, 1, function()
+            -- your own launch: let the new window past the focus guard
+            pcall(function() require("workspaces").note_launch(cfg.terminal) end)
+            awful.spawn({ cfg.terminal, "-e", "htop" })
+        end),
     }
 
     start_metrics_timers()

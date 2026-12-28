@@ -9,7 +9,7 @@
 -- icons from cfg.icon_theme (then hicolor). Usage counts live in
 -- ~/.cache/somewm/launcher-history (seeded once from rofi's drun cache) and
 -- put frequently launched apps first. Running apps (a window is open) are
--- marked with a dot and come before the others; while searching, only among
+-- marked with a dot and their workspaces and come before the others; while searching, only among
 -- equally good matches.
 local awful     = require("awful")
 local gears     = require("gears")
@@ -139,21 +139,33 @@ local function window_keys(a, id)
 end
 
 -- Set it.running on every app that has an open window (the same windows
--- run-or-raise would focus).
+-- run-or-raise would focus), and it.where: their workspaces, in bar order.
 local function mark_running(items)
-    local open = {}
+    local open = {}   -- window key -> list of tags
     for _, c in ipairs(client.get()) do
         if c.valid and not c.skip_taskbar then
+            local keys = {}
             for _, k in ipairs { c.class or "", c.instance or "" } do
-                if k ~= "" then open[k:lower()] = true end
+                if k ~= "" then keys[k:lower()] = true end
+            end
+            for k in pairs(keys) do
+                open[k] = open[k] or {}
+                table.insert(open[k], c.first_tag or false)
             end
         end
     end
     for _, it in ipairs(items) do
+        local tags, seen = {}, {}
         it.running = false
         for k in pairs(window_keys(it.app, it.id)) do
-            if open[k] then it.running = true; break end
+            for _, t in ipairs(open[k] or {}) do
+                it.running = true
+                if t and not seen[t.name] then seen[t.name] = true; tags[#tags + 1] = t end
+            end
         end
+        table.sort(tags, function(x, y) return x.index < y.index end)
+        for i, t in ipairs(tags) do tags[i] = t.name end
+        it.where = #tags > 0 and table.concat(tags, ", ") or nil
     end
     return items
 end
@@ -185,33 +197,22 @@ local function launch(it)
 end
 
 -- ------------------------------------------------------------------
--- Icons: resolved once per name, pre-scaled once (no per-frame scaling)
+-- Icons: resolved once per name, pre-scaled once (no per-frame scaling).
+-- Searching the themes takes seconds in total, so icon-paths.py does it in a
+-- process of its own; M.preload() then loads the files one by one between
+-- frames, long before the first open. A row whose icon isn't there yet shows
+-- none and gets it as soon as it is loaded.
 -- ------------------------------------------------------------------
-local icon_surf = {}
-local themes
-
-local function find_icon_path(name)
-    if not name then return nil end
-    if name:sub(1, 1) == "/" then return gears.filesystem.file_readable(name) and name or nil end
-    if not themes then
-        local it = require("menubar.icon_theme")
-        themes = { it(cfg.icon_theme), it("hicolor") }
-    end
-    for _, t in ipairs(themes) do
-        local p = t:find_icon_path(name, cfg.icon)
-        if p then return p end
-    end
-    for _, ext in ipairs({ ".png", ".svg", ".xpm" }) do
-        local p = "/usr/share/pixmaps/" .. name .. ext
-        if gears.filesystem.file_readable(p) then return p end
-    end
-end
+local icon_surf = {}   -- name -> scaled surface, false = no icon
+local icon_path = {}   -- name -> file, false = not found; nil = not searched yet
 
 local function load_icon(name)
     if not name then return nil end
     if icon_surf[name] ~= nil then return icon_surf[name] or nil end
+    local path = icon_path[name]
+    if name:sub(1, 1) == "/" then path = gears.filesystem.file_readable(name) and name or false end
+    if path == nil then return nil end
     local small = false
-    local path = find_icon_path(name)
     local src = path and gears.surface.load_uncached_silently(path, false)
     if src then
         local cairo = lgi.cairo
@@ -252,6 +253,44 @@ end
 
 local row_index = setmetatable({}, { __mode = "k" })
 local row_cache = {}
+
+local queue, queue_timer = {}, nil
+local function load_next()
+    local name = table.remove(queue, 1)
+    if not name then queue_timer:stop(); return end
+    if icon_surf[name] ~= nil then return end
+    local surf = load_icon(name)
+    if not (surf and popup and popup.visible) then return end
+    for it, row in pairs(row_cache) do
+        if it.icon == name then row._icon.image = surf end
+    end
+end
+queue_timer = gears.timer { timeout = 0.02, callback = load_next }
+
+local searching = false
+function M.preload(items)
+    if searching then return end
+    local cmd = { "python3", gears.filesystem.get_configuration_dir() .. "icon-paths.py",
+        cfg.icon_theme, tostring(cfg.icon) }
+    local fixed, seen = #cmd, {}
+    queue = {}
+    for _, it in ipairs(items or list_apps()) do
+        local n = it.icon
+        if n and not seen[n] and icon_surf[n] == nil then
+            seen[n] = true
+            queue[#queue + 1] = n
+            if n:sub(1, 1) ~= "/" and icon_path[n] == nil then cmd[#cmd + 1] = n end
+        end
+    end
+    if #queue == 0 then return end
+    if #cmd == fixed then queue_timer:again(); return end
+    searching = true
+    awful.spawn.easy_async(cmd, function(out)
+        searching = false
+        for n, p in out:gmatch("([^\n\t]+)\t([^\n]*)\n") do icon_path[n] = p ~= "" and p or false end
+        queue_timer:again()
+    end)
+end
 local counter_tb
 local render, set_top, pick_under_pointer
 local sb_drag, scroll_pending = nil, false
@@ -315,6 +354,11 @@ local ROW_H, ROW_GAP = dpi(22) + 2 * dpi(6), dpi(2)
 local function make_row(it, index, selected)
     local cached = row_cache[it]
     if cached then paint_row(cached, selected); return cached end
+    local icon = wibox.widget {
+        image = load_icon(it.icon), resize = true,
+        forced_width = cfg.icon, forced_height = cfg.icon,
+        valign = "center", widget = wibox.widget.imagebox,
+    }
     local text = wibox.widget {
         markup = name_markup(it, selected), ellipsize = "end",
         forced_height = dpi(22), valign = "center", widget = wibox.widget.textbox,
@@ -323,13 +367,17 @@ local function make_row(it, index, selected)
         {
             {
                 {
-                    image = load_icon(it.icon), resize = true,
-                    forced_width = cfg.icon, forced_height = cfg.icon,
-                    valign = "center", widget = wibox.widget.imagebox,
+                    icon,
+                    text,
+                    spacing = dpi(10),
+                    layout  = wibox.layout.fixed.horizontal,
                 },
-                text,
-                spacing = dpi(10),
-                layout  = wibox.layout.fixed.horizontal,
+                nil,
+                it.where and {   -- workspace(s) of a running app, right-aligned
+                    markup = string.format('<span color="%s">%s</span>', C.label, esc(it.where)),
+                    forced_height = dpi(22), valign = "center", widget = wibox.widget.textbox,
+                } or nil,
+                layout = wibox.layout.align.horizontal,
             },
             left = dpi(10), right = dpi(10), top = dpi(6), bottom = dpi(6),
             widget = wibox.container.margin,
@@ -338,7 +386,7 @@ local function make_row(it, index, selected)
         shape  = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(6)) end,
         widget = wibox.container.background,
     }
-    row._text, row._item = text, it
+    row._text, row._item, row._icon = text, it, icon
     row_index[row] = index
     row_cache[it] = row
     row:connect_signal("mouse::enter", function()
@@ -566,12 +614,17 @@ end
 M._key = function(mods, key) on_key(mods, key) end   -- test hooks
 M._scroll = function(d) set_top(state.top + d) end
 M._state = state
+function M._icons()   -- loaded, missing, waiting
+    local ok, none = 0, 0
+    for _, v in pairs(icon_surf) do if v then ok = ok + 1 else none = none + 1 end end
+    return ok, none, #queue
+end
 function M.is_open() return popup ~= nil and popup.visible end
 M._names = function(q)   -- names in list order for a query, running ones starred
     state.items, state.query = mark_running(list_apps()), q or ""
     apply_filter()
     local out = {}
-    for i, it in ipairs(state.shown) do out[i] = (it.running and "*" or "") .. it.name end
+    for i, it in ipairs(state.shown) do out[i] = (it.running and "*" or "") .. it.name .. (it.where and " (" .. it.where .. ")" or "") end
     state.query = ""
     return out
 end
@@ -607,6 +660,7 @@ function M.toggle()
     state.query = ""
     state.items = mark_running(list_apps())
     apply_filter()
+    M.preload(state.shown)   -- only what is new since the last time
     render()
     popup.screen = s
     place(s)

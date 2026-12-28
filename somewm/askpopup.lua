@@ -646,7 +646,7 @@ function M.toggle(s)
     popup.widget = build_content()
     local wa, bw = s.workarea, popup.border_width or 0
     popup.x = wa.x + math.floor((wa.width - cfg.width - 2 * bw) / 2)
-    popup.y = wa.y + dpi(6)
+    popup.y = wa.y + dpi(16)
     popup.visible = true
     start_prompt()
 end
