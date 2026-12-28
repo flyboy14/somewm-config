@@ -1884,5 +1884,6 @@ end)
 -- Sloppy focus (focus follows mouse)
 client.connect_signal("mouse::enter", function(c)
     if require("appswitch").switching then return end   -- Win+Tab picks the focus
+    if require("mousewarp").holding() then return end   -- launcher, clipboard, quick-asks keep the focus
     c:activate { context = "mouse_enter", raise = false }
 end)

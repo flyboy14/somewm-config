@@ -633,7 +633,7 @@ function M.toggle(s)
         require("escclose").register(popup, function()
             if chat.running then stop_answer() else popup.visible = false end
         end)
-        require("mousewarp").attach(popup)   -- centre pointer on open, back to the window on close
+        require("mousewarp").hold(popup)   -- pointer stays put, hover focus waits
         popup:connect_signal("property::visible", function()
             if not popup.visible then awful.keygrabber.stop() end
         end)

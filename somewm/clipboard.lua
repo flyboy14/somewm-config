@@ -322,7 +322,9 @@ local function make_row(item, index, selected)
     row_cache[item] = row
     -- Hover moves the selection (enter only fires on pointer motion, so the
     -- rebuild below can't loop; keyboard scrolling isn't hijacked by a still mouse).
-    row:connect_signal("mouse::enter", function() select_index(index) end)
+    row:connect_signal("mouse::enter", function()
+        if not require("mousewarp").resting() then select_index(index) end
+    end)
     row:buttons(gears.table.join(
         awful.button({}, 1, function() choose(item) end),
         awful.button({}, 3, function() delete(item, function()
@@ -500,6 +502,7 @@ render = function()
 end
 
 local function on_key(mods, key)
+    require("mousewarp").rest()
     local ctrl, alt = false, false
     for _, m in ipairs(mods) do
         if m == "Control" then ctrl = true elseif m == "Mod1" then alt = true end
@@ -554,7 +557,7 @@ function M.toggle()
             border_color  = C.accent,
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
-        require("mousewarp").attach(popup)   -- centre pointer on open, back to the window on close
+        require("mousewarp").hold(popup)   -- pointer stays put, hover focus waits
         popup:buttons(gears.table.join(
             awful.button({}, 4, function() set_top(state.top - cfg.wheel_step) end),
             awful.button({}, 5, function() set_top(state.top + cfg.wheel_step) end)

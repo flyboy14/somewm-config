@@ -10,6 +10,10 @@
 --     already over the popup), closing it
 --     puts the pointer back on the focused window (otherwise focus-follows-
 --     mouse would hand focus to whatever window the pointer was left over).
+--   * M.hold(popup), for popups you type into (launcher, clipboard, quick-asks):
+--     opening or closing it never moves the pointer, and hovering windows
+--     doesn't focus them while it is open (M.holding(), used by rc.lua). After
+--     it closes the window that had the focus keeps it until the mouse moves.
 -- Toggle at runtime: require("mousewarp").enabled = false
 local gears = require("gears")
 local cairo = require("lgi").cairo
@@ -144,6 +148,42 @@ client.connect_signal("focus", function(c)
         return false
     end)
 end)
+
+local held = setmetatable({}, { __mode = "k" })
+local rest_at     -- pointer position at the last open / key / close of a held popup
+local settling    -- closed, mouse not moved yet
+
+-- Has the mouse stayed put since then? (A list row that merely appears under a
+-- resting pointer must not take the selection.)
+function M.rest() rest_at = mouse.coords() end
+function M.resting()
+    local m = mouse.coords()
+    return rest_at ~= nil and m.x == rest_at.x and m.y == rest_at.y
+end
+
+local function held_open()
+    for p in pairs(held) do if p.visible then return true end end
+    return false
+end
+-- true = don't let hover change the focus now
+function M.holding() return held_open() or (settling and M.resting()) or false end
+
+-- First real mouse movement after closing: focus follows the mouse again, also
+-- for the window the pointer is already in (it gets no new enter event).
+client.connect_signal("mouse::move", function(c)
+    if not settling or held_open() or M.resting() then return end
+    settling = nil
+    if c.valid and c ~= client.focus then c:activate { context = "mouse_enter", raise = false } end
+end)
+
+function M.hold(popup)
+    if held[popup] then return end
+    held[popup], open_popups[popup] = true, true
+    popup:connect_signal("property::visible", function()
+        M.rest()
+        settling = not popup.visible or nil
+    end)
+end
 
 function M.attach(popup)
     if open_popups[popup] ~= nil then return end

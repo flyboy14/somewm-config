@@ -1,6 +1,6 @@
 -- Inactive window dimming: unfocused windows are DARKENED (not made
--- transparent) by click-through black overlays; the focused window is
--- untouched.
+-- transparent) by click-through black overlays. Per screen: the focused window
+-- is untouched, and so is the last active window of every other screen.
 --   require("dim").setup { darken = 0.30 }
 --   require("dim").toggle()        -- Mod4+Shift+d in rc.lua
 --
@@ -11,7 +11,7 @@
 -- the plain-wibox band (above normal windows, below ontop ones); an ontop
 -- window's overlay is ontop too.
 -- Never dimmed: fullscreen, cfg.exclude classes, minimized/hidden windows,
--- and nothing at all while no window has focus (desktop click).
+-- and nothing on the current screen while no window has focus (desktop click).
 local awful = require("awful")
 local gears = require("gears")
 local wibox = require("wibox")
@@ -76,8 +76,8 @@ end
 
 local function rect(g) return cairo.RectangleInt { x = g.x, y = g.y, width = g.width, height = g.height } end
 
-local function dimmable(c)
-    return enabled and cfg.darken > 0 and c ~= client.focus and not c.fullscreen
+local function dimmable(c, bright)
+    return enabled and cfg.darken > 0 and c ~= bright and not c.fullscreen
         and not excluded[c.class or ""] and c.type ~= "desktop"
 end
 
@@ -108,16 +108,32 @@ local function stack(s)
 end
 M.stack = stack   -- also used by mousewarp.lua
 
+local function shown(c) return c.valid and c:isvisible() and not c.minimized and not c.hidden end
+
+-- The window of a screen that stays bright: the focused one, else the visible
+-- one that had the focus last there, else the top one. nil = dim nothing.
+local function bright_on(s, order)
+    local f = client.focus
+    if f and f.screen == s then return f end
+    if not f and awful.screen.focused() == s then return nil end
+    for _, c in ipairs(awful.client.focus.history.list) do   -- newest first
+        if c.valid and c.screen == s and shown(c) then return c end
+    end
+    for _, c in ipairs(order) do if shown(c) then return c end end
+end
+
 local function refresh_now()
     local prev = used
     used = {}
-    if enabled and client.focus then
+    if enabled then
         for s in screen do
+            local order = stack(s)
+            local bright = bright_on(s, order)
             local covered = cairo.Region.create()
-            for _, c in ipairs(stack(s)) do
-                if c.valid and c:isvisible() and not c.minimized and not c.hidden then
+            for _, c in ipairs(bright and order or {}) do
+                if shown(c) then
                     local g = c:geometry()
-                    if dimmable(c) then
+                    if dimmable(c, bright) then
                         local vis = cairo.Region.create_rectangle(rect(g))
                         vis:subtract(covered)
                         for i = 0, vis:num_rectangles() - 1 do
@@ -150,6 +166,11 @@ function M.toggle()
 end
 
 function M.enabled() return enabled end
+function M._overlays()   -- test hook: rectangles dimmed right now
+    local out = {}
+    for _, w in ipairs(used) do out[#out + 1] = w:geometry() end
+    return out
+end
 
 local started = false
 function M.setup(args)
@@ -165,7 +186,7 @@ function M.setup(args)
                            "property::geometry", "property::minimized", "property::hidden",
                            "property::fullscreen", "property::floating", "property::maximized",
                            "property::above", "property::below", "property::ontop", "property::sticky",
-                           "tagged", "untagged", "property::class" } do
+                           "tagged", "untagged", "property::class", "property::screen" } do
         client.connect_signal(sig, M.refresh)
     end
     tag.connect_signal("property::selected", M.refresh)

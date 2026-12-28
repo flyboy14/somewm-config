@@ -2,7 +2,9 @@
 -- clipboard picker: wheel/scrollbar move only the view, the highlight follows
 -- the pointer, keyboard keeps the selection visible.
 --   require("launcher").toggle()
--- Opens centred near the top of the focused screen.
+-- Opens centred near the top of the focused screen, above every window, and
+-- owns the keyboard until it is closed. The pointer is left where it is;
+-- hovering windows doesn't focus them meanwhile (rc.lua mouse::enter).
 -- Apps come from Gio (installed .desktop files, NoDisplay/OnlyShowIn honoured),
 -- icons from cfg.icon_theme (then hicolor). Usage counts live in
 -- ~/.cache/somewm/launcher-history (seeded once from rofi's drun cache) and
@@ -16,6 +18,7 @@ local beautiful = require("beautiful")
 local lgi       = require("lgi")
 local Gio, GLib = lgi.Gio, lgi.GLib
 local dpi       = beautiful.xresources.apply_dpi
+local mousewarp = require("mousewarp")
 
 local M = {}
 
@@ -338,7 +341,9 @@ local function make_row(it, index, selected)
     row._text, row._item = text, it
     row_index[row] = index
     row_cache[it] = row
-    row:connect_signal("mouse::enter", function() select_index(index) end)
+    row:connect_signal("mouse::enter", function()
+        if not mousewarp.resting() then select_index(index) end
+    end)
     row:buttons(awful.button({}, 1, function() choose(it) end))   -- single click runs
     return row
 end
@@ -529,6 +534,7 @@ local function start_repeat(mods, key, fn)
 end
 
 local function on_key(mods, key)
+    mousewarp.rest()
     local ctrl, alt = false, false
     for _, m in ipairs(mods) do
         if m == "Control" then ctrl = true elseif m == "Mod1" then alt = true end
@@ -592,7 +598,7 @@ function M.toggle()
             border_color  = C.accent,
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
-        require("mousewarp").attach(popup)   -- centre pointer on open, back to the window on close
+        mousewarp.hold(popup)   -- the pointer stays where it is
         popup:buttons(gears.table.join(
             awful.button({}, 4, function() set_top(state.top - cfg.wheel_step) end),
             awful.button({}, 5, function() set_top(state.top + cfg.wheel_step) end)
