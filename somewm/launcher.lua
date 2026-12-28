@@ -28,7 +28,7 @@ local cfg = {
     wheel_step = 1,     -- rows per mouse-wheel notch
     icon       = dpi(22),
     icon_theme = "zafiro-dark",
-    terminal   = { "tilix", "-e" },
+    terminal   = { gears.filesystem.get_configuration_dir() .. "footmux", "-e" },
 }
 
 local P = require("ui").C

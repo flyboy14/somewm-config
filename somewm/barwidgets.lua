@@ -232,7 +232,7 @@ function M.metrics()
     w:buttons {
         awful.button({}, 1, function()
             -- your own launch: let the new window past the focus guard
-            pcall(function() require("workspaces").note_launch(cfg.terminal) end)
+            pcall(function() require("workspaces").note_launch("foot") end)
             awful.spawn({ cfg.terminal, "-e", "htop" })
         end),
     }

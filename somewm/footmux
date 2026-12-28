@@ -1,0 +1,17 @@
+#!/bin/sh
+# foot + tmux behind Tilix's command line, for the launchers in this config:
+#   footmux [--working-directory=DIR] [-e COMMAND...]
+# COMMAND is a shell string (foot itself would take it as one program name).
+# Without a command foot.ini's shell= starts tmux.
+dir=$HOME cmd=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --working-directory=*) dir=${1#*=} ;;
+        -e) shift; cmd=$*; break ;;
+    esac
+    shift
+done
+unset TMUX TMUX_PANE
+[ -n "$cmd" ] || exec foot -D "$dir"
+command -v tmux >/dev/null || exec foot -D "$dir" sh -c "$cmd"
+exec foot -D "$dir" tmux new-session -c "$dir" "$cmd"

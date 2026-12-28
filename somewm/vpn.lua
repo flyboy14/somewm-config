@@ -191,7 +191,7 @@ local function show_menu()
     items[#items + 1] = { "Disconnect all", function() M.switch(nil) end }
     items[#items + 1] = { "Refresh public IP", M.refresh_ip }
     items[#items + 1] = { "Edit connections…", function()   -- nm-connection-editor isn't installed
-        awful.spawn({ os.getenv("TERMINAL") or "tilix", "-e", "nmtui-edit" })
+        awful.spawn({ os.getenv("TERMINAL") or require("gears").filesystem.get_configuration_dir() .. "footmux", "-e", "nmtui-edit" })
     end }
     menu = require("ui").track(awful.menu { items = items, theme = { width = dpi(220) } }, "vpn")
     menu:show()

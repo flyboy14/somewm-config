@@ -233,7 +233,7 @@ require("lockscreen").init()
 
 -- Defaults
 -- Change these to your preferred terminal and editor, or use xdg-terminal and xdg-editor if available.
-local terminal = "tilix"
+local terminal = require("gears").filesystem.get_configuration_dir() .. "footmux"   -- foot + tmux
 local editor = os.getenv("EDITOR") or "nano"
 local editor_cmd = terminal .. " -e " .. editor
 local modkey = "Mod4"
@@ -879,7 +879,7 @@ awful.keyboard.append_global_keybindings({
 
 -- run-or-raise (from ~/.config/run-or-raise/shortcuts.conf)
 awful.keyboard.append_global_keybindings({
-    ror.key({ modkey }, "Return", "tilix", { "tilix" }, "tilix (jump to it)"),
+    ror.key({ modkey }, "Return", terminal, { "foot" }, "terminal (jump to it)"),
     ror.key({ modkey }, "b",     "qutebrowser",       { "qutebrowser" },  "qutebrowser"),
     ror.key({ modkey }, "n",     "firefox",           { "firefox" },      "firefox"),
     ror.key({ modkey }, "z",     "Telegram",          { "telegram" },     "telegram"),
@@ -977,7 +977,7 @@ awful.keyboard.append_global_keybindings({
         { description = "move window to workspace left", group = "workspace" }),
     awful.key({ modkey, "Shift" }, "#26", function() workspaces.move_relative(client.focus, 1) end,
         { description = "move window to workspace right", group = "workspace" }),
-    -- Ctrl+Alt+Left/Right intentionally NOT bound: tilix uses them (split panes).
+    -- Ctrl+Alt+Left/Right intentionally NOT bound: tmux uses them (split panes).
     awful.key({ modkey }, "End", function()
         local s = awful.screen.focused(); s.tags[#s.tags]:view_only()
     end, { description = "last workspace", group = "workspace" }),

@@ -400,8 +400,39 @@ local function raise(c)
     c:activate { context = "claude_session", raise = true }
 end
 
+-- tmux pane of a session (socket, pane id), from its environment. tmux panes
+-- are children of the tmux server, so the process tree doesn't lead to a window.
+local function tmux_pane(pid)
+    local env = read_file("/proc/" .. pid .. "/environ")
+    if not env then return end
+    env = "\0" .. env
+    local sock, pane = env:match("%zTMUX=([^,%z]+)"), env:match("%zTMUX_PANE=(%%%d+)")
+    if sock and pane then return sock, pane end
+end
+
+-- Select the pane, then raise the window showing it; a detached session
+-- (its window was closed) is reopened in a new one.
+local function jump_tmux(sess, sock, pane)
+    local shq = require("ui").shq
+    local tmux = "tmux -S " .. shq(sock) .. " "
+    local t = " -t " .. shq(pane)
+    awful.spawn.easy_async({ "sh", "-c", tmux .. "select-window" .. t .. " && " .. tmux .. "select-pane" .. t
+        .. " && " .. tmux .. "list-clients" .. t .. " -F '#{client_pid}'" }, function(out, _, _, code)
+        if code ~= 0 then return raise(client_for_session(sess)) end
+        local pid = tonumber(out:match("%d+"))
+        if not pid then
+            pcall(function() require("workspaces").note_launch("foot") end)
+            awful.spawn({ "foot", "tmux", "-S", sock, "attach-session", "-t", pane })
+            return
+        end
+        raise(client_for_session({ pid = pid, title = "" }))
+    end)
+end
+
 local function jump_to(sess)
     if not sess.vscode then
+        local sock, pane = tmux_pane(sess.pid)
+        if sock then return jump_tmux(sess, sock, pane) end
         local tid = tilix_id(sess.pid)
         if tid then
             awful.spawn({ "gdbus", "call", "--session", "-d", "com.gexperts.Tilix",
