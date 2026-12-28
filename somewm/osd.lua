@@ -77,6 +77,9 @@ local popup = awful.popup {
     shape        = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(14)) end,
     ontop        = true,
     visible      = false,
+    -- click-through: it covers the input field of chat apps / terminals, and must
+    -- not take the pointer (leave event, swallowed clicks) from the window below
+    input_passthrough = true,
     placement    = function(d)
         -- somewm places popups compositor-side: margins are ignored, offset
         -- (negative y = up from the bottom edge) is honoured.
