@@ -484,7 +484,7 @@ function M.setup()
 end
 
 -- Per-workspace layout overrides (everything else gets the default layout).
-M.layout_for = { web = awful.layout.suit.max }
+M.layout_for = { web = awful.layout.suit.max, ed = awful.layout.suit.max, ide = awful.layout.suit.max }
 
 function M.create_tags(s, layout)
     local tags = awful.tag(M.names, s, layout)
