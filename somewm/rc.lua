@@ -255,6 +255,7 @@ require("dndsound").setup()       -- DND also mutes Slack/Telegram/Viber sounds 
 local clipboard = require("clipboard")   -- cliphist history + Alt+F3 picker (clipboard.lua)
 clipboard.setup()
 barwidgets.setup { terminal = terminal }
+require("gpuwatch").setup()       -- GPU overload / hang alerts, names the app (gpuwatch.lua)
 -- Weather in the clock panel; pin a place with { lat = .., lon = .., name = ".." }
 require("weather").setup {}
 -- Claude assistant: bar icon (status), quick-ask popup, session jumper (claude.lua)
@@ -319,6 +320,7 @@ end)
 -- via screensaver.lua.
 local screensaver = require("screensaver")
 screensaver.setup()
+require("callawake").setup()    -- no auto-lock during calls (callawake.lua)
 spawn_unless_running("swayidle", "swayidle -w before-sleep 'somewm-client lock'")
 awesome.set_idle_timeout("auto-lock", 600, function() awesome.lock() end)
 awesome.set_idle_timeout("screen-off", 660, function() awesome.dpms_off() end)
@@ -1492,6 +1494,18 @@ ruled.client.connect_signal("request::rules", function()
         rule       = { class = "^java$", name = "^[Dd][Bb]eaver$" },
         properties = { floating = true, skip_taskbar = true, placement = awful.placement.centered },
     }
+
+    -- Worker's copy/move progress window ("Copy (37 %)") is a normal window
+    -- without a parent, so it would tile: always float it, centred.
+    for _, op in ipairs { "Copy", "Move" } do
+        for i, pat in ipairs { "^" .. op .. "$", "^" .. op .. " %(" } do
+            ruled.client.append_rule {
+                id         = "worker-progress-" .. op:lower() .. "-" .. i,
+                rule       = { class = "^Worker$", name = pat },
+                properties = { floating = true, placement = awful.placement.centered },
+            }
+        end
+    end
 
     -- Volume mixer (opened from the bar volume number): above everything.
     ruled.client.append_rule {

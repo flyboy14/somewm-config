@@ -46,6 +46,8 @@ M.static = {
     ["discord"]                     = "im",
     ["org.telegram.desktop"]        = "im",
     ["telegramdesktop"]             = "im",
+    ["viber"]                       = "im",
+    ["viberpc"]                     = "im",
 }
 
 -- Pinned: always this workspace, beats learned memory (moving the window

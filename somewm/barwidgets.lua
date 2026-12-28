@@ -107,6 +107,9 @@ local metrics = {
     widgets = setmetatable({}, { __mode = "k" }),   -- weak: unplugged screens
 }
 local last_idle, last_total
+local gpuwatch = require("gpuwatch")
+local function sample_gpu() metrics.gpu = gpuwatch.sample() end
+local METRICS = { "cpu", "gpu", "ram", "disk" }
 
 local function sample_cpu()
     local line = (read_file("/proc/stat") or ""):match("^cpu%s+([^\n]+)")
@@ -155,6 +158,7 @@ end
 local function render_metrics()
     for w in pairs(metrics.widgets) do
         w.vals.cpu:set_markup(pct_markup(metrics.cpu))
+        w.vals.gpu:set_markup(metrics.gpu and pct_markup(metrics.gpu) or "–")
         w.vals.ram:set_markup(pct_markup(metrics.ram))
         w.vals.disk:set_markup(pct_markup(metrics.disk))
     end
@@ -164,10 +168,10 @@ local metrics_timer_started = false
 local function start_metrics_timers()
     if metrics_timer_started then return end
     metrics_timer_started = true
-    sample_cpu(); sample_ram()
+    sample_cpu(); sample_gpu(); sample_ram()
     gears.timer {
         timeout = 2, autostart = true, call_now = false,
-        callback = function() sample_cpu(); sample_ram(); render_metrics() end,
+        callback = function() sample_cpu(); sample_gpu(); sample_ram(); render_metrics() end,
     }
     gears.timer {
         timeout = 60, autostart = true, call_now = true,
@@ -180,7 +184,7 @@ local function metric_icon(name)
     if not metric_icons then
         metric_icons = {}
         local dir = gears.filesystem.get_configuration_dir() .. "icons/"
-        for _, n in ipairs { "cpu", "ram", "disk" } do
+        for _, n in ipairs(METRICS) do
             metric_icons[n] = gears.color.recolor_image(
                 gears.surface.load_uncached(dir .. n .. ".svg"), C.label)
         end
@@ -190,7 +194,7 @@ end
 
 function M.metrics()
     local vals, row = {}, { spacing = dpi(10), layout = wibox.layout.fixed.horizontal }
-    for _, n in ipairs { "cpu", "ram", "disk" } do
+    for _, n in ipairs(METRICS) do
         vals[n] = wibox.widget { widget = wibox.widget.textbox, markup = "…" }
         row[#row + 1] = {
             {
@@ -218,8 +222,9 @@ function M.metrics()
         objects = { w },
         timer_function = function()
             return string.format(
-                "CPU   %.1f%%\nRAM   %.1f / %.1f GiB\nSWAP  %.1f / %.1f GiB\nDISK  %s used of %s, %s free (/)",
-                metrics.cpu, metrics.ram_used, metrics.ram_total,
+                "CPU   %.1f%%\nGPU   %s\nRAM   %.1f / %.1f GiB\nSWAP  %.1f / %.1f GiB\nDISK  %s used of %s, %s free (/)",
+                metrics.cpu, metrics.gpu and string.format("%.0f%%", metrics.gpu) or "n/a",
+                metrics.ram_used, metrics.ram_total,
                 metrics.swap_used, metrics.swap_total,
                 metrics.disk_used, metrics.disk_size, metrics.disk_avail)
         end,

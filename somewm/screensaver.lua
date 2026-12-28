@@ -8,7 +8,7 @@
 --   ss.toggle_manual()   -- Mod4+Shift+i: user pause, independent of apps
 --   ss.list()            -- active inhibitors, for debugging
 -- awesome.idle_inhibit is owned here: it is true while the user pause is on
--- or any app holds a cookie. A client that drops off the bus loses its
+-- or any app holds a cookie or a config module holds it (M.hold, calls). A client that drops off the bus loses its
 -- cookies, so a crashed player cannot block locking forever.
 local lgi     = require("lgi")
 local Gio     = lgi.Gio
@@ -43,11 +43,18 @@ local IFACE = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[1]
 local manual = false
 local cookies = {}       -- cookie -> { sender, app, reason }
 local next_cookie = 0
+local holds = {}         -- name -> true, config modules (callawake.lua)
 local conn, owner_id, sub_id
 local regs = {}
 
 local function apply()
-    awesome.idle_inhibit = manual or next(cookies) ~= nil
+    awesome.idle_inhibit = manual or next(cookies) ~= nil or next(holds) ~= nil
+end
+
+-- pause requested by another config module, released with on = false
+function M.hold(name, on)
+    holds[name] = on and true or nil
+    apply()
 end
 
 local function inhibit(sender, app, reason)
@@ -111,6 +118,7 @@ function M.list()
     for k, v in pairs(cookies) do
         out[#out + 1] = string.format("%d %s (%s) %s", k, v.app, v.sender, v.reason)
     end
+    for k in pairs(holds) do out[#out + 1] = "hold: " .. k end
     table.sort(out)
     return (manual and "manual pause on\n" or "") .. table.concat(out, "\n")
 end
