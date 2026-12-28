@@ -115,7 +115,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | Alt+F4, Win+Shift+C | Close |
 | Win+Return | Terminal (run-or-raise) · Win+Shift+Return: new terminal |
 | Win+N / B / L / S / Z / P / J … | Run-or-raise: Firefox, qutebrowser, VS Code, Slack, Telegram, 1Password, Tidal … |
-| Alt+F2 / Win+R | App launcher (`launcher.lua`) / run prompt in the bar |
+| Win (tap) / Alt+F2 | App launcher (`launcher.lua`, `winkey.lua`) / run prompt in the bar |
 | Win+A | Claude quick ask |
 | Win+Shift+A | Claude session history: search and reopen a closed session |
 | Win+G | ChatGPT quick ask |

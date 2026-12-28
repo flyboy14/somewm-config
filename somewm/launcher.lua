@@ -1,4 +1,4 @@
--- launcher.lua: native app launcher (Alt+F2), same engine/feel as the
+-- launcher.lua: native app launcher (a tap of Win, winkey.lua), same engine/feel as the
 -- clipboard picker: wheel/scrollbar move only the view, the highlight follows
 -- the pointer, keyboard keeps the selection visible.
 --   require("launcher").toggle()
@@ -6,7 +6,9 @@
 -- Apps come from Gio (installed .desktop files, NoDisplay/OnlyShowIn honoured),
 -- icons from cfg.icon_theme (then hicolor). Usage counts live in
 -- ~/.cache/somewm/launcher-history (seeded once from rofi's drun cache) and
--- put frequently launched apps first.
+-- put frequently launched apps first. Running apps (a window is open) are
+-- marked with a dot and come before the others; while searching, only among
+-- equally good matches.
 local awful     = require("awful")
 local gears     = require("gears")
 local wibox     = require("wibox")
@@ -133,6 +135,26 @@ local function window_keys(a, id)
     return keys
 end
 
+-- Set it.running on every app that has an open window (the same windows
+-- run-or-raise would focus).
+local function mark_running(items)
+    local open = {}
+    for _, c in ipairs(client.get()) do
+        if c.valid and not c.skip_taskbar then
+            for _, k in ipairs { c.class or "", c.instance or "" } do
+                if k ~= "" then open[k:lower()] = true end
+            end
+        end
+    end
+    for _, it in ipairs(items) do
+        it.running = false
+        for k in pairs(window_keys(it.app, it.id)) do
+            if open[k] then it.running = true; break end
+        end
+    end
+    return items
+end
+
 local function launch(it)
     local a = it.app
     local cmd = (a.get_commandline and a:get_commandline()) or a:get_executable()
@@ -240,6 +262,7 @@ local function apply_filter()
     end
     table.sort(shown, function(a, b)
         if a._score ~= b._score then return a._score < b._score end
+        if a.running ~= b.running then return a.running end
         if a.uses ~= b.uses then return a.uses > b.uses end
         return a.fname < b.fname
     end)
@@ -266,6 +289,7 @@ end
 
 local function name_markup(it, selected)
     return string.format('<span color="%s">%s</span>', selected and C.accent or C.value, esc(it.name))
+        .. (it.running and string.format('  <span color="%s">●</span>', C.accent) or "")
 end
 
 local function paint_row(row, selected)
@@ -511,6 +535,7 @@ local function on_key(mods, key)
     end
     if ctrl or alt then key = require("kbfix").latin(key) end
     if key == "F2" and alt then return close() end
+    if key == "Super_L" or key == "Super_R" then return close() end   -- Win tap toggles (winkey.lua)
     if key == "Escape" or (ctrl and (key == "g" or key == "bracketleft")) then return close() end
     if key == "Return" or key == "KP_Enter" then return choose(state.shown[state.sel]) end
     if key == "Up"   or (ctrl and key == "p") or key == "ISO_Left_Tab" then return move(-1) end
@@ -535,6 +560,15 @@ end
 M._key = function(mods, key) on_key(mods, key) end   -- test hooks
 M._scroll = function(d) set_top(state.top + d) end
 M._state = state
+function M.is_open() return popup ~= nil and popup.visible end
+M._names = function(q)   -- names in list order for a query, running ones starred
+    state.items, state.query = mark_running(list_apps()), q or ""
+    apply_filter()
+    local out = {}
+    for i, it in ipairs(state.shown) do out[i] = (it.running and "*" or "") .. it.name end
+    state.query = ""
+    return out
+end
 
 -- Fixed spot: centred, 12% down the focused screen (same as the clipboard picker).
 local function place(s)
@@ -565,7 +599,7 @@ function M.toggle()
         ))
     end
     state.query = ""
-    state.items = list_apps()
+    state.items = mark_running(list_apps())
     apply_filter()
     render()
     popup.screen = s

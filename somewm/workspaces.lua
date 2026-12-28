@@ -36,6 +36,10 @@ M.static = {
     ["reaper"]                      = "media",
     ["tidal-hifi"]                  = "media",
     ["twitch"]                      = "media",
+    ["vlc"]                         = "media",
+    ["org.videolan.vlc"]            = "media",
+    -- etc
+    ["rqbit-desktop"]               = "etc",
     -- vm
     ["virtualbox manager"]          = "vm",
     ["virtualbox machine"]          = "vm",
@@ -52,11 +56,7 @@ M.static = {
 
 -- Pinned: always this workspace, beats learned memory (moving the window
 -- by hand doesn't re-learn it). Keys = lowercased class/instance.
-M.pinned = {
-    ["vlc"]              = "media",
-    ["org.videolan.vlc"] = "media",
-    ["rqbit-desktop"]    = "etc",
-}
+M.pinned = {}
 
 local memfile = gears.filesystem.get_cache_dir() .. "workspace-memory"
 M.learned = {}

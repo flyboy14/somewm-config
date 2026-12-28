@@ -867,10 +867,8 @@ awful.keyboard.append_global_keybindings({
         { description = "ChatGPT quick ask", group = "launcher" }),
     awful.key({ modkey, "Shift" }, "g", function() chatgpt.toggle_history() end,
         { description = "ChatGPT session history", group = "launcher" }),
-    -- native launcher (launcher.lua); launch() calls note_launch itself.
-    awful.key({ "Mod1" }, "F2", function() require("launcher").toggle() end,
-        { description = "app launcher", group = "launcher" }),
-    awful.key({ modkey }, "r", function()
+    -- app launcher = Win tap (winkey.lua, set up below)
+    awful.key({ "Mod1" }, "F2", function()
             workspaces.note_launch(); awful.screen.focused().mypromptbox:run()
         end, { description = "run prompt", group = "launcher" }),
     awful.key({ "Mod1" }, "F3", function() clipboard.toggle() end,
@@ -1217,6 +1215,8 @@ end
 -- Win+Tab / Win+Shift+Tab: icon overlay over the taskbar's windows (same
 -- set and order, minimized included), focus moves on every Tab (appswitch.lua).
 require("appswitch").setup { modkey = modkey }
+-- Win alone (tap) = app launcher, like GNOME; Win+anything is unaffected (winkey.lua)
+require("winkey").setup { action = function() require("launcher").toggle() end }
 -- Windows that send no icon (Tilix on Wayland) get one from their .desktop
 -- file + icon theme, for the taskbar and the switcher (iconfix.lua).
 require("iconfix").setup { theme = "zafiro-dark" }

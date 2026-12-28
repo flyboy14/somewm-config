@@ -1,4 +1,4 @@
--- Key repeat for awful.prompt (Win+R run prompt etc.). somewm sends no key
+-- Key repeat for awful.prompt (Alt+F2 run prompt etc.). somewm sends no key
 -- repeats to keygrabbers, so holding Left/Right/BackSpace/a letter did one
 -- step only. We wrap the grabber awful.prompt installs and synthesize
 -- "press" events at the configured keyboard repeat delay/rate.
