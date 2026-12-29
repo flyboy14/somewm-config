@@ -124,7 +124,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | Win+X | Notifications + calendar |
 | Win+D | Toggle Do Not Disturb |
 | Alt+F3 | Clipboard history |
-| Print / Shift+Print / Ctrl+Print | Screenshot: all screens → clipboard / area or window → satty / same as Shift+Print |
+| Print / Shift+Print / Super+Print | Screenshot: screen under the mouse → clipboard / area → satty / window → satty |
 | Win+Space | Switch keyboard layout |
 | Fn+F1 | Mute (this T14 sends XF86WakeUp + F1 for it; a plain F1 still reaches apps) |
 | Win+Shift+D | Toggle dimming of unfocused windows |

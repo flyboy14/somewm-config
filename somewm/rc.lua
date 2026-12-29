@@ -947,7 +947,7 @@ awful.keyboard.append_global_keybindings({
         { description = "punto switch (fix layout)", group = "tools" }),
     -- Screen capture (capture.lua). Letters by keycode: #27 = r, works in ru too.
     awful.key({ "Control", "Mod1" }, "#27", function() require("capture").record("area") end,
-        { description = "record area/window (again: stop)", group = "screenshot" }),
+        { description = "record area (again: stop)", group = "screenshot" }),
     awful.key({ "Control", "Mod1", "Shift" }, "#27", function() require("capture").record("screen") end,
         { description = "record whole screen (again: stop)", group = "screenshot" }),
     -- Print / Shift+Print: grim + slurp + satty (capture.lua) on trial since
@@ -957,16 +957,18 @@ awful.keyboard.append_global_keybindings({
         if not OLD_SHOTS then return require("capture").full() end
         awful.spawn({ "flame" .. "shot", "full", "--clipboard" })
     end,
-        { description = "all screens → clipboard", group = "screenshot" }),
+        { description = "screen under the mouse → clipboard", group = "screenshot" }),
     awful.key({ "Shift" }, "Print", function()
         if not OLD_SHOTS then return require("capture").area() end
         -- portal file dialog: lives outside the editor's process, so it closes
         -- at once even when the editor is slow to exit after saving
         awful.spawn({ "env", "QT_QPA_PLATFORMTHEME=xdgdesktopportal", "flame" .. "shot", "gui" })
     end,
-        { description = "select area/window → annotate", group = "screenshot" }),
+        { description = "select area → annotate", group = "screenshot" }),
+    awful.key({ modkey }, "Print", function() require("capture").window() end,
+        { description = "select window → annotate", group = "screenshot" }),
     awful.key({ "Control" }, "Print", function() require("capture").area() end,
-        { description = "select area/window → annotate (satty)", group = "screenshot" }),
+        { description = "select area → annotate (satty)", group = "screenshot" }),
     awful.key({ modkey, "Control" }, "p", function()
         local s = awful.screenshot { interactive = true }
         s:refresh()
