@@ -2,8 +2,8 @@
 --   * hidden while every session has a window and nothing has finished
 --   * finished commands: a long one that ended in a tab you weren't looking at
 --     (pane options @finished / @finished_cmd, set by a zsh precmd hook) shows
---     as a bubble under the icon, then stays in the list until its tab has been
---     looked at. Click = go to its pane, right click = dismiss.
+--     as a bubble under the icon until clicked or Esc, and stays in the list
+--     until its tab has been looked at. Click = go to its pane, right click = dismiss.
 --   * icon + count otherwise; click → list: row click reopens the session as
 --     tabs of the open terminal (a new window if there is none), ✎ renames it, ✕ kills it,
 --     "Attach all" reopens and "Kill all" kills every one listed. If something
@@ -20,7 +20,7 @@ local dpi       = beautiful.xresources.apply_dpi
 
 local M = {}
 local P = ui.C
-local cfg = { poll = 60, row_width = dpi(320), bubble_time = 10 }
+local cfg = { poll = 60, row_width = dpi(320) }
 
 local icon_dir = gears.filesystem.get_configuration_dir() .. "icons/"
 local function icon(name, size, color) return ui.svg_icon(icon_dir .. name .. ".svg", size, color) end
@@ -447,7 +447,7 @@ function M.dropdown()
 end
 
 -- ------------------------------------------------------------------ bubble
-local bubble = { keys = {}, hover = false }   -- keys: finished command -> expiry time
+local bubble = { keys = {} }   -- keys: finished commands it shows, until clicked, seen or Esc
 local ARROW = dpi(8)
 
 -- Where the icon is on screen s: find_widgets scans the bar.
@@ -462,11 +462,10 @@ local function widget_geometry(s)
 end
 
 local function bubble_render()
-    local now, list = os.time(), wibox.widget { spacing = dpi(2), layout = wibox.layout.fixed.vertical }
+    local list = wibox.widget { spacing = dpi(2), layout = wibox.layout.fixed.vertical }
     local n = 0
     for _, f in ipairs(finished) do   -- newest first, max 4
-        local till = bubble.keys[f.key]
-        if till and (till > now or bubble.hover) and n < 4 then
+        if bubble.keys[f.key] and n < 4 then
             n = n + 1
             list:add(finished_row(f))
         end
@@ -474,9 +473,7 @@ local function bubble_render()
     local s = awful.screen.focused()
     local geo = n > 0 and widget_geometry(s)
     if not geo then
-        bubble.hover = false
         if bubble.popup then bubble.popup.visible = false end
-        if bubble.ticker then bubble.ticker:stop() end
         return
     end
     if not bubble.popup then
@@ -486,19 +483,11 @@ local function bubble_render()
             shape = function(cr, w, h)
                 gears.shape.infobubble(cr, w, h, dpi(8), ARROW, bubble.arrow_at or dpi(10))
             end }
-        bubble.popup._esc_ignore = true   -- passive alerts: no Esc grab (escclose.lua)
-        bubble.popup:connect_signal("mouse::enter", function() bubble.hover = true end)
-        bubble.popup:connect_signal("mouse::leave", function() bubble.hover = false end)
+        require("escclose").register(bubble.popup, function()   -- Esc: only the list keeps them
+            bubble.keys = {}
+            bubble.popup.visible = false
+        end)
         ui.on_accent(function(col) bubble.popup.border_color = col end)
-        bubble.ticker = gears.timer { timeout = 1, callback = function()
-            if bubble.hover then return end   -- reading it: don't expire
-            for _, till in pairs(bubble.keys) do
-                if till <= os.time() then
-                    for k, t in pairs(bubble.keys) do if t <= os.time() then bubble.keys[k] = nil end end
-                    return bubble_render()
-                end
-            end
-        end }
     end
     local p = bubble.popup
     p.widget = wibox.widget { list, left = dpi(4), right = dpi(4), bottom = dpi(4), top = ARROW + dpi(4),
@@ -512,7 +501,6 @@ local function bubble_render()
     p.screen = s
     p.x, p.y = x, geo.y + geo.height + dpi(2)
     p.visible = true
-    if not bubble.ticker.started then bubble.ticker:start() end
 end
 
 -- fresh: keys that just finished; nil hides the bubble (the list is open)
@@ -520,7 +508,7 @@ bubble_update = function(fresh)
     if not fresh or M.is_open() then
         bubble.keys = {}
     elseif not require("naughty").suspended then   -- Do Not Disturb: icon and list only
-        for k in pairs(fresh) do bubble.keys[k] = os.time() + cfg.bubble_time end
+        for k in pairs(fresh) do bubble.keys[k] = true end
     end
     -- the icon may have appeared just now: let the bar lay it out first
     if next(bubble.keys) then
@@ -531,7 +519,6 @@ bubble_update = function(fresh)
 end
 
 awesome.connect_signal("exit", function()
-    if bubble.ticker then bubble.ticker:stop() end
     if bubble.popup then bubble.popup.visible = false end
 end)
 
