@@ -741,7 +741,11 @@ screen.connect_signal("request::desktop_decoration", function(s)
                 layout = wibox.layout.fixed.horizontal,
                 { widget = wibox.container.margin, left = dpi(6), s.mytaglist },
                 -- tmux sessions whose window was closed: hidden when none
-                require("tmuxsessions").widget(function(w) return ui.hover(w, { inset = 3, pad = 5, key = "tmux" }) end),
+                -- (gap inside the wrapper, so it goes away with it)
+                require("tmuxsessions").widget(function(w)
+                    return wibox.widget { widget = wibox.container.margin, left = dpi(6),
+                        ui.hover(w, { inset = 3, pad = 5, key = "tmux" }) }
+                end),
                 { widget = wibox.container.margin, left = dpi(8), s.mypromptbox },
             },
             {

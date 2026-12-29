@@ -275,6 +275,9 @@ function M.setup(args)
     --    (Mutter API keysyms) that remotedesktop.lua serves.
     --  * init.js: its own non-GNOME clipboard bridge is broken (crashes and
     --    leaks a wl-paste); M.clipboard_service() below replaces it.
+    --  * components/pulseaudio.js: volume control needs GNOME Shell's private Gvc
+    --    library; load a copy from ~/.local/lib/gsconnect-gvc (Gvc-1.0.typelib +
+    --    libgvc.so out of the gnome-shell package). Without it: no volume control.
     local shq = require("ui").shq
     local function patch(file, marker, sed)
         local f = shq(EXT .. "/" .. file)
@@ -284,7 +287,9 @@ function M.setup(args)
     local PATCH = patch("service/plugins/mousepad.js", "!globalThis.HAVE_GNOME",
                         "s/!globalThis\\.HAVE_GNOME/false/g") ..
                   patch("service/init.js", "^    watchService();",
-                        "s|^    watchService();|    // watchService(); -- somewm serves the clipboard|")
+                        "s|^    watchService();|    // watchService(); -- somewm serves the clipboard|") ..
+                  patch("service/components/pulseaudio.js", "Config.GNOME_SHELL_LIBDIR, 'gnome-shell'",
+                        "s|Config.GNOME_SHELL_LIBDIR, 'gnome-shell'|GLib.get_home_dir(), '.local/lib/gsconnect-gvc'|")
     M.clipboard_service()
     awful.spawn.easy_async_with_shell(PATCH, function(out)
         if out:find("patched") then
