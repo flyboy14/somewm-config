@@ -11,7 +11,7 @@ local M = {
     default = 0,
     -- Always start in this group on focus, never remembered: these apps have
     -- single-letter hotkeys that don't work in ru (VLC "f" = fullscreen).
-    pinned = { ["vlc"] = 0, ["org.videolan.vlc"] = 0 },
+    pinned = { ["vlc"] = 0, ["org.videolan.vlc"] = 0, ["mpv"] = 0 },
 }
 
 local file = gears.filesystem.get_cache_dir() .. "kb-layout-per-app"

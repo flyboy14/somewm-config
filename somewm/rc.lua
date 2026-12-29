@@ -943,6 +943,10 @@ awful.keyboard.append_global_keybindings({
     awful.key({ modkey, "Shift" }, "F3", function() run_on_selection({ HOME .. "/scripts/translate.sh", "en", "ru" }) end,
         { description = "translate RU→EN", group = "tools" }),
     -- Super+F2 / Super+Shift+F2 intentionally unbound (old PT↔RU translate).
+    awful.key({ modkey }, "#29", function()   -- #29 = y, layout-independent
+        workspaces.note_launch("mpv")
+        awful.spawn({ HOME .. "/.config/somewm/ytplay" })
+    end, { description = "play copied link in mpv", group = "launcher" }),
     awful.key({ modkey }, "k", function() run_on_selection({ HOME .. "/scripts/ltrans.sh" }) end,
         { description = "punto switch (fix layout)", group = "tools" }),
     -- Screen capture (capture.lua). Letters by keycode: #27 = r, works in ru too.
