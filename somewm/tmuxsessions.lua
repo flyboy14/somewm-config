@@ -4,8 +4,8 @@
 --     (pane options @finished / @finished_cmd, set by a zsh precmd hook) shows
 --     as a bubble under the icon, then stays in the list until its tab has been
 --     looked at. Click = go to its pane, right click = dismiss.
---   * icon + count otherwise; click → list: row click reopens the session in a
---     terminal, ✎ renames it, ✕ kills it, "Kill all" kills every one listed. If something
+--   * icon + count otherwise; click → list: row click reopens the session as
+--     tabs of the open terminal (a new window if there is none), ✎ renames it, ✕ kills it, "Kill all" kills every one listed. If something
 --     other than a shell is running, killing takes a second click.
 -- Refreshed by tmux hooks (tmux.conf: client-attached, client-detached, ...
 -- call M.refresh through somewm-client), with a slow poll as a fallback.
@@ -73,6 +73,7 @@ local function parse(out)
             if not SHELLS[f[6]] then s.busy = s.busy or f[6] end
             if f[5] == "1" or not s.cmd then
                 s.cmd, s.path = f[6], f[7]
+                s.pane, s.pid = f[10], tonumber(f[11])
                 s.title = f[9] ~= f[8] and f[9] or ""
             end
         end
@@ -131,9 +132,7 @@ end
 -- ------------------------------------------------------------------ actions
 local function attach(s)
     if popup then popup.visible = false end
-    -- your own launch: let the new window past the focus guard
-    pcall(function() require("workspaces").note_launch("foot") end)
-    awful.spawn({ "foot", "tmux", "attach-session", "-t", s.id })
+    require("claude").jump_tmux({ pid = s.pid, title = "" }, nil, s.pane)
 end
 
 -- Kill the given sessions, except any that got a window in the meantime.

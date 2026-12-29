@@ -1,0 +1,24 @@
+#!/bin/sh
+# Move every tab of the detached tmux session holding TARGET (a pane id) into
+# the most recently used foot window. Fails if there is no such window.
+#   tmuxadopt TARGET [SOCKET]
+target=$1 sock=$2
+t() { if [ -n "$sock" ]; then tmux -S "$sock" "$@"; else tmux "$@"; fi; }
+
+dest=$(t list-clients -f '#{m:foot*,#{client_termname}}' -F '#{client_activity} #{session_id}' |
+    sort -rn | sed -n '1s/.* //p')
+[ -n "$dest" ] || exit 1
+info=$(t display-message -p -t "$target" '#{session_id} #{session_windows} #{automatic-rename} #{session_name}') || exit 1
+src=${info%% *} rest=${info#* }
+[ "$src" != "$dest" ] || exit 0
+
+# The session disappears with its last tab: a name given to it moves to the tab
+# (unless it has several, or the tab has a name of its own)
+case $rest in
+    "1 1 "*) name=${rest#1 1 }
+        case $name in *[!0-9]*) t rename-window -t "$target" -- "$name" ;; esac ;;
+esac
+
+for w in $(t list-windows -t "$src" -F '#{window_id}'); do
+    t move-window -d -s "$src:$w" -t "$dest:" || exit 1
+done

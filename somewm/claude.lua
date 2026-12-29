@@ -411,18 +411,30 @@ local function tmux_pane(pid)
 end
 
 -- Select the pane, then raise the window showing it; a detached session
--- (its window was closed) is reopened in a new one.
-local function jump_tmux(sess, sock, pane)
+-- (its window was closed) becomes tabs of the last used terminal, or gets a
+-- new window if none is open. sock: nil = the default server.
+local function jump_tmux(sess, sock, pane, adopted)
     local shq = require("ui").shq
-    local tmux = "tmux -S " .. shq(sock) .. " "
+    local tmux = "tmux " .. (sock and "-S " .. shq(sock) .. " " or "")
     local t = " -t " .. shq(pane)
     awful.spawn.easy_async({ "sh", "-c", tmux .. "select-window" .. t .. " && " .. tmux .. "select-pane" .. t
         .. " && " .. tmux .. "list-clients" .. t .. " -F '#{client_pid}'" }, function(out, _, _, code)
         if code ~= 0 then return raise(client_for_session(sess)) end
         local pid = tonumber(out:match("%d+"))
         if not pid then
-            pcall(function() require("workspaces").note_launch("foot") end)
-            awful.spawn({ "foot", "tmux", "-S", sock, "attach-session", "-t", pane })
+            local function new_window()
+                -- your own launch: let the new window past the focus guard
+                pcall(function() require("workspaces").note_launch("foot") end)
+                local argv = { "foot", "tmux" }
+                if sock then argv[3], argv[4] = "-S", sock end
+                for _, a in ipairs { "attach-session", "-t", pane } do argv[#argv + 1] = a end
+                awful.spawn(argv)
+            end
+            if adopted then return new_window() end
+            local script = require("gears").filesystem.get_configuration_dir() .. "tmuxadopt"
+            awful.spawn.easy_async({ script, pane, sock }, function(_, _, _, failed)
+                if failed == 0 then jump_tmux(sess, sock, pane, true) else new_window() end
+            end)
             return
         end
         raise(client_for_session({ pid = pid, title = "" }))
@@ -1176,6 +1188,7 @@ M._scroll = ask._scroll
 M._anim = function() return anim.mode, anim.frame end
 M._notify = notify
 M.jump_to = jump_to
+M.jump_tmux = jump_tmux
 M._start_rename = start_rename
 M._panel = function() return panel, renaming end
 M._client_for = client_for_session
