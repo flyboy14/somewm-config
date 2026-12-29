@@ -46,7 +46,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | `osd.lua` | Volume / brightness / mic popup |
 | `clipboard.lua` | Clipboard history (cliphist) with a picker on Alt+F3 |
 | `wallpaper.lua` | Wallpaper picker (right-click the desktop) |
-| `tmuxsessions.lua` | tmux sessions whose window was closed: icon + count, menu to reopen, rename or kill them (needs the hooks from its header in `tmux.conf`) |
+| `tmuxsessions.lua` | tmux companion: a bubble when a long command ends in a tab you are not looking at (click = go to its pane), plus a list of finished commands and of sessions whose window was closed (reopen, rename, kill). Needs hooks in `tmux.conf` and a zsh precmd hook, see its header |
 | `drives.lua` | Removable drives: an eject icon while one is plugged in, with a menu to mount, open, unmount (LUKS-aware) |
 | `fileopen.lua` + `extras/bin/worker-open` | Opens folders in the running Worker file manager instead of a new window |
 | `gsconnect.lua` + `remotedesktop.lua` + `virtual-pointer.py` | GSConnect (KDE Connect) without GNOME Shell: phone battery, actions, clipboard sync, and remote input from the phone |
@@ -124,7 +124,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | Win+X | Notifications + calendar |
 | Win+D | Toggle Do Not Disturb |
 | Alt+F3 | Clipboard history |
-| Print / Shift+Print / Ctrl+Print | Screenshot: full → clipboard / flameshot editor / area → file + clipboard |
+| Print / Shift+Print / Ctrl+Print | Screenshot: all screens → clipboard / area or window → satty / same as Shift+Print |
 | Win+Space | Switch keyboard layout |
 | Fn+F1 | Mute (this T14 sends XF86WakeUp + F1 for it; a plain F1 still reaches apps) |
 | Win+Shift+D | Toggle dimming of unfocused windows |

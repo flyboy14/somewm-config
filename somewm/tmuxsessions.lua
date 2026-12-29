@@ -1,5 +1,9 @@
 -- tmuxsessions.lua: tmux sessions left running after their window was closed.
---   * hidden while every session has a window
+--   * hidden while every session has a window and nothing has finished
+--   * finished commands: a long one that ended in a tab you weren't looking at
+--     (pane options @finished / @finished_cmd, set by a zsh precmd hook) shows
+--     as a bubble under the icon, then stays in the list until its tab has been
+--     looked at. Click = go to its pane, right click = dismiss.
 --   * icon + count otherwise; click → list: row click reopens the session in a
 --     terminal, ✎ renames it, ✕ kills it, "Kill all" kills every one listed. If something
 --     other than a shell is running, killing takes a second click.
@@ -15,7 +19,7 @@ local dpi       = beautiful.xresources.apply_dpi
 
 local M = {}
 local P = ui.C
-local cfg = { poll = 60, row_width = dpi(320) }
+local cfg = { poll = 60, row_width = dpi(320), bubble_time = 10 }
 
 local icon_dir = gears.filesystem.get_configuration_dir() .. "icons/"
 local function icon(name, size, color) return ui.svg_icon(icon_dir .. name .. ".svg", size, color) end
@@ -25,7 +29,8 @@ local HOME = os.getenv("HOME") or ""
 local sessions = {}   -- detached ones: { id, name, cmd, path, title, panes, busy, activity }
 local armed           -- what a second click kills: a session id or "all"
 local outers = setmetatable({}, { __mode = "k" })
-local counts = setmetatable({}, { __mode = "k" })
+local parts = setmetatable({}, { __mode = "k" })   -- count textbox -> { icon, count } of a widget
+local finished = {}   -- { key, pane, pid, code, took, at, cmd, tab, path }, newest first
 local popup, render
 local renaming          -- { id, box } while a name is being edited
 
@@ -33,7 +38,8 @@ local renaming          -- { id, box } while a name is being edited
 local SEP = "|:|"
 local FORMAT = table.concat({ "#{session_id}", "#{session_attached}", "#{session_name}", "#{session_activity}",
     "#{&&:#{window_active},#{pane_active}}", "#{pane_current_command}", "#{pane_current_path}",
-    "#{host}", "#{pane_title}" }, SEP)
+    "#{host}", "#{pane_title}",
+    "#{pane_id}", "#{pane_pid}", "#{window_name}", "#{@finished}", "#{@finished_cmd}" }, SEP)
 local SHELLS = { zsh = true, bash = true, sh = true, fish = true, dash = true }
 
 local function split(line)
@@ -47,9 +53,15 @@ local function split(line)
 end
 
 local function parse(out)
-    local by, list = {}, {}
+    local by, list, done = {}, {}, {}
     for line in out:gmatch("[^\n]+") do
         local f = split(line)
+        local code, took, at = (f[13] or ""):match("^(%d+) (%d+) (%d+)$")
+        if code then
+            done[#done + 1] = { key = f[10] .. " " .. at, pane = f[10], pid = tonumber(f[11]), tab = f[12], path = f[7],
+                code = tonumber(code), took = tonumber(took), at = tonumber(at),
+                cmd = table.concat(f, SEP, 14):gsub("%s+$", "") }
+        end
         if #f >= 9 and f[2] == "0" then
             local s = by[f[1]]
             if not s then
@@ -69,23 +81,50 @@ local function parse(out)
         if a.activity ~= b.activity then return a.activity > b.activity end
         return a.id < b.id
     end)
-    return list
+    table.sort(done, function(a, b)
+        if a.at ~= b.at then return a.at > b.at end
+        return a.pane < b.pane
+    end)
+    return list, done
+end
+
+local function icon_color()
+    local color = P.fg
+    for _, f in ipairs(finished) do
+        if f.code ~= 0 then return P.red end
+        color = P.green
+    end
+    return color
 end
 
 local function update()
-    for o in pairs(outers) do o.visible = #sessions > 0 end
-    for t in pairs(counts) do t.text = tostring(#sessions) end
+    for o in pairs(outers) do o.visible = #sessions + #finished > 0 end
+    for count, img in pairs(parts) do
+        count.text = tostring(#sessions)
+        count.visible = #sessions > 0
+        img.image = icon("terminal", dpi(16), icon_color())
+    end
     if popup and popup.visible then
-        if #sessions == 0 then popup.visible = false
+        if #sessions + #finished == 0 then popup.visible = false
         elseif not renaming then render() end   -- a redraw would drop the text being typed
     end
 end
 
+local seen              -- keys already announced; nil until the first scan
+local bubble_update     -- forward decl
+
 function M.refresh()
     -- -u: UTF-8 titles whatever locale the compositor was started with
     awful.spawn.easy_async({ "tmux", "-u", "list-panes", "-a", "-F", FORMAT }, function(out, _, _, code)
-        sessions = code == 0 and parse(out) or {}   -- no server: no sessions
+        if code == 0 then sessions, finished = parse(out) else sessions, finished = {}, {} end   -- no server
+        local fresh, keys = {}, {}
+        for _, f in ipairs(finished) do
+            keys[f.key] = true
+            if seen and not seen[f.key] then fresh[f.key] = true end
+        end
+        seen = keys
         update()
+        bubble_update(fresh)
     end)
 end
 
@@ -121,6 +160,25 @@ local function ask_kill(key, list)
     else
         kill(list)
     end
+end
+
+-- Forget finished commands: all of a pane's window, like looking at it does.
+local function dismiss(f)
+    local argv = { "tmux" }
+    for _, x in ipairs(f and { f } or finished) do
+        for _, opt in ipairs { "@finished", "@finished_cmd" } do
+            if #argv > 1 then argv[#argv + 1] = ";" end
+            for _, a in ipairs { "set-option", "-wU", "-t", x.pane, opt } do argv[#argv + 1] = a end
+        end
+    end
+    if #argv > 1 then awful.spawn.easy_async(argv, M.refresh) end
+end
+
+-- Go to the pane: selects its tab, raises the window or opens one if detached.
+local function go_to(f)
+    if popup then popup.visible = false end
+    dismiss(f)
+    require("claude").jump_to { pid = f.pid, cwd = f.path, name = "", title = "" }
 end
 
 local function stop_rename()
@@ -182,9 +240,51 @@ local function hoverable(box, color)
     return box
 end
 
+local function short(path)
+    if HOME ~= "" and (path == HOME or path:sub(1, #HOME + 1) == HOME .. "/") then return "~" .. path:sub(#HOME + 1) end
+    return path
+end
+
+local function duration(s)
+    if s < 60 then return s .. "s" end
+    if s < 3600 then return string.format("%dm %02ds", math.floor(s / 60), s % 60) end
+    return string.format("%dh %02dm", math.floor(s / 3600), math.floor(s % 3600 / 60))
+end
+
+-- One finished command; used by the bubble and the list.
+local function finished_row(f)
+    local ok = f.code == 0
+    local box = hoverable(wibox.widget {
+        {
+            {
+                {
+                    { { markup = span(ok and P.green or P.red, ok and "Finished" or "Failed (" .. f.code .. ")"),
+                        widget = wibox.widget.textbox }, right = dpi(8), widget = wibox.container.margin },
+                    { markup = span(P.fg, f.cmd), ellipsize = "end", widget = wibox.widget.textbox },
+                    nil,
+                    layout = wibox.layout.align.horizontal,
+                },
+                { markup = span(P.dim, "took " .. duration(f.took) .. " · " .. f.tab .. " · " .. short(f.path) ..
+                      " · " .. ago(f.at), 'size="small"'), ellipsize = "end", widget = wibox.widget.textbox },
+                spacing = dpi(1),
+                layout  = wibox.layout.fixed.vertical,
+            },
+            left = dpi(10), right = dpi(10), top = dpi(6), bottom = dpi(6),
+            widget = wibox.container.margin,
+        },
+        shape  = ui.rounded(dpi(6)),
+        forced_width = cfg.row_width,
+        widget = wibox.container.background,
+    }, function() return P.bg1 end)
+    box:buttons {
+        awful.button({}, 1, function() go_to(f) end),
+        awful.button({}, 3, function() dismiss(f) end),
+    }
+    return box
+end
+
 local function row(s)
-    local path = s.path
-    if HOME ~= "" and (path == HOME or path:sub(1, #HOME + 1) == HOME .. "/") then path = "~" .. path:sub(#HOME + 1) end
+    local path = short(s.path)
     local editing = renaming and renaming.id == s.id
     local what = s.title ~= "" and s.title or s.cmd
     local named = not s.name:match("^%d+$")   -- tmux numbers the ones nobody named
@@ -258,8 +358,11 @@ local function kill_all_row()
 end
 
 render = function()
-    local rows = { spacing = dpi(2), layout = wibox.layout.fixed.vertical,
-        { markup = span(P.dim, "Detached tmux sessions"), widget = wibox.widget.textbox } }
+    local rows = { spacing = dpi(2), layout = wibox.layout.fixed.vertical }
+    local function heading(text) rows[#rows + 1] = { markup = span(P.dim, text), widget = wibox.widget.textbox } end
+    if #finished > 0 then heading("Finished commands") end
+    for i = 1, math.min(#finished, 8) do rows[#rows + 1] = finished_row(finished[i]) end
+    if #sessions > 0 then heading("Detached tmux sessions") end
     for _, s in ipairs(sessions) do rows[#rows + 1] = row(s) end
     if #sessions > 1 then rows[#rows + 1] = kill_all_row() end
     popup.widget = wibox.widget { rows, margins = dpi(8), widget = wibox.container.margin }
@@ -292,8 +395,9 @@ function M.dropdown()
         ui.track(popup, "tmux")
     end
     if popup.visible then popup.visible = false; return end
-    if #sessions == 0 then return end
+    if #sessions + #finished == 0 then return end
     armed = nil
+    bubble_update(nil)
     M.refresh()   -- what runs in them changes without any hook
     render()
     local s = awful.screen.focused()
@@ -308,15 +412,104 @@ function M.dropdown()
     popup.visible = true
 end
 
+-- ------------------------------------------------------------------ bubble
+local bubble = { keys = {}, hover = false }   -- keys: finished command -> expiry time
+local ARROW = dpi(8)
+
+-- Where the icon is on screen s: find_widgets scans the bar.
+local function widget_geometry(s)
+    local bar = s.mywibox
+    if not bar then return end
+    for x = 0, bar.width - 1, 4 do
+        for _, f in ipairs(bar:find_widgets(x, math.floor(bar.height / 2))) do
+            if outers[f.widget] then return { x = bar.x + f.x, y = bar.y, width = f.width, height = bar.height } end
+        end
+    end
+end
+
+local function bubble_render()
+    local now, list = os.time(), wibox.widget { spacing = dpi(2), layout = wibox.layout.fixed.vertical }
+    local n = 0
+    for _, f in ipairs(finished) do   -- newest first, max 4
+        local till = bubble.keys[f.key]
+        if till and (till > now or bubble.hover) and n < 4 then
+            n = n + 1
+            list:add(finished_row(f))
+        end
+    end
+    local s = awful.screen.focused()
+    local geo = n > 0 and widget_geometry(s)
+    if not geo then
+        bubble.hover = false
+        if bubble.popup then bubble.popup.visible = false end
+        if bubble.ticker then bubble.ticker:stop() end
+        return
+    end
+    if not bubble.popup then
+        bubble.popup = awful.popup { widget = wibox.widget.textbox(), ontop = true, visible = false,
+            bg = beautiful.bg_normal, border_width = dpi(2), border_color = P.accent,
+            -- (somewm draws an infobubble border white whatever its colour)
+            shape = function(cr, w, h)
+                gears.shape.infobubble(cr, w, h, dpi(8), ARROW, bubble.arrow_at or dpi(10))
+            end }
+        bubble.popup._esc_ignore = true   -- passive alerts: no Esc grab (escclose.lua)
+        bubble.popup:connect_signal("mouse::enter", function() bubble.hover = true end)
+        bubble.popup:connect_signal("mouse::leave", function() bubble.hover = false end)
+        ui.on_accent(function(col) bubble.popup.border_color = col end)
+        bubble.ticker = gears.timer { timeout = 1, callback = function()
+            if bubble.hover then return end   -- reading it: don't expire
+            for _, till in pairs(bubble.keys) do
+                if till <= os.time() then
+                    for k, t in pairs(bubble.keys) do if t <= os.time() then bubble.keys[k] = nil end end
+                    return bubble_render()
+                end
+            end
+        end }
+    end
+    local p = bubble.popup
+    p.widget = wibox.widget { list, left = dpi(4), right = dpi(4), bottom = dpi(4), top = ARROW + dpi(4),
+        widget = wibox.container.margin }
+    local width, bw = cfg.row_width + 2 * dpi(4), dpi(2)
+    local cx = geo.x + math.floor(geo.width / 2)
+    local x = math.max(s.geometry.x + dpi(4), math.min(cx - math.floor(width / 2) - bw,
+        s.geometry.x + s.geometry.width - width - 2 * bw - dpi(4)))
+    local arrow_at = math.max(dpi(10), math.min(cx - x - bw - ARROW, width - dpi(10) - 2 * ARROW))
+    bubble.arrow_at = arrow_at
+    p.screen = s
+    p.x, p.y = x, geo.y + geo.height + dpi(2)
+    p.visible = true
+    if not bubble.ticker.started then bubble.ticker:start() end
+end
+
+-- fresh: keys that just finished; nil hides the bubble (the list is open)
+bubble_update = function(fresh)
+    if not fresh or M.is_open() then
+        bubble.keys = {}
+    elseif not require("naughty").suspended then   -- Do Not Disturb: icon and list only
+        for k in pairs(fresh) do bubble.keys[k] = os.time() + cfg.bubble_time end
+    end
+    -- the icon may have appeared just now: let the bar lay it out first
+    if next(bubble.keys) then
+        gears.timer.start_new(0.15, function() bubble_render() return false end)
+    elseif bubble.popup and bubble.popup.visible then
+        bubble_render()
+    end
+end
+
+awesome.connect_signal("exit", function()
+    if bubble.ticker then bubble.ticker:stop() end
+    if bubble.popup then bubble.popup.visible = false end
+end)
+
 -- ------------------------------------------------------------------ widget
 function M.widget(wrap)
     local count = wibox.widget { text = tostring(#sessions), widget = wibox.widget.textbox }
-    counts[count] = true
+    local img = wibox.widget { image = icon("terminal", dpi(16), icon_color()),
+        forced_width = dpi(16), forced_height = dpi(16), widget = wibox.widget.imagebox }
+    parts[count] = img
     local w = wibox.widget {
         {
-            { image = icon("terminal", dpi(16), P.fg),
-              forced_width = dpi(16), forced_height = dpi(16), widget = wibox.widget.imagebox },
-            valign = "center", widget = wibox.container.place,
+            img, valign = "center", widget = wibox.container.place,
         },
         count,
         spacing = dpi(4),
@@ -326,17 +519,24 @@ function M.widget(wrap)
     awful.tooltip {
         objects = { w },
         timer_function = function()
-            return #sessions == 1 and "1 detached tmux session" or #sessions .. " detached tmux sessions"
+            local t = {}
+            if #finished > 0 then t[1] = #finished .. (#finished == 1 and " finished command" or " finished commands") end
+            if #sessions > 0 then
+                t[#t + 1] = #sessions .. (#sessions == 1 and " detached tmux session" or " detached tmux sessions")
+            end
+            return table.concat(t, "\n")
         end,
     }
     local outer = wrap and wrap(w) or w
-    outer.visible = #sessions > 0
+    outer.visible = #sessions + #finished > 0
     outers[outer] = true
     outer._count = count   -- keep the weakly held textbox alive with the widget
     return outer
 end
 
 M._sessions = function() return sessions, armed end   -- test hooks
+M._finished = function() return finished, bubble end
+M._go_to, M._dismiss = go_to, dismiss
 M._attach, M._ask_kill, M._parse, M._start_rename = attach, ask_kill, parse, start_rename
 
 gears.timer { timeout = cfg.poll, autostart = true, callback = M.refresh }

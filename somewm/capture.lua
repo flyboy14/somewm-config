@@ -1,6 +1,7 @@
 -- Screen capture: screenshots (grim + slurp + satty) and video (wf-recorder).
 --   local cap = require("capture")
 --   cap.area()          pick an area or window -> annotate in satty
+--   cap.full()          all screens -> clipboard, no editor
 --   cap.record("area" | "screen")   start; any call while recording stops it
 --   cap.widget(wrap)    red dot + elapsed time, only while recording; click = stop
 --
@@ -43,10 +44,13 @@ local function contains(a, b)
 end
 
 -- Clickable rectangles for slurp: visible windows (not those fully covered by
--- a window above them) and whole screens. slurp takes the smallest one hit.
+-- a window above them), front to back, then the whole screen ("whole" = nothing
+-- in front of it is dimmed). The stock slurp takes the smallest one hit instead.
 local function boxes()
     local out = {}
-    local function add(g) out[#out + 1] = string.format("%d,%d %dx%d", g.x, g.y, g.width, g.height) end
+    local function add(g, label)
+        out[#out + 1] = string.format("%d,%d %dx%d", g.x, g.y, g.width, g.height) .. (label and " " .. label or "")
+    end
     for s in screen do
         local above, sg = {}, s.geometry
         for _, c in ipairs(require("dim").stack(s)) do
@@ -61,14 +65,19 @@ local function boxes()
                 if not covered then above[#above + 1] = r; add(r) end
             end
         end
-        add(sg)
+        add(sg, "whole")
     end
     return table.concat(out, "\n")
 end
 
 -- bash: $1 = boxes; sets x y w h. Exit 3 = cancelled (or a stray click).
-local PICK = [[
-g=$(printf '%s\n' "$1" | slurp -d -b '#00000055' -B '#00000055' -s '#00000000' -c '#ff9944ff' -w 2 -f '%x %y %w %h'); rc=$?
+-- slurp with slurp-stacked.patch (-S, ~/aur/slurp-stacked) keeps windows in front
+-- of the hovered one dimmed; the system slurp works too, without that.
+-- Border: neutral text colour, not the accent the window borders already use.
+local PICK = "edge='" .. (beautiful.fg_normal or "#ebdbb2"):sub(1, 7) .. "ff'\n" .. [[
+sl="$HOME/.local/lib/somewm/slurp"; st=-S
+"$sl" -h >/dev/null 2>&1 || { sl=slurp; st=; }
+g=$(printf '%s\n' "$1" | "$sl" $st -d -b '#000000a6' -B '#000000a6' -s '#00000000' -c "$edge" -w 2 -f '%x %y %w %h'); rc=$?
 [ $rc = 1 ] && exit 3
 [ $rc = 0 ] || exit 1
 read -r x y w h <<< "$g"
@@ -146,6 +155,33 @@ function M.area()
             end,
         })
         if type(pid) ~= "number" then done(); failed("Screenshot", tostring(pid)) end
+    end)
+end
+
+-- wl-copy stays in the background to serve the clipboard: it must not hold our pipes.
+local FULL = [[
+umask 077
+t=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/shot.XXXXXX") || exit 1
+trap 'rm -f "$t"' EXIT
+grim -l 1 "$t" && [ -s "$t" ] || exit 1
+wl-copy --type image/png < "$t" >/dev/null 2>&1 || { echo "wl-copy failed" >&2; exit 1; }
+]]
+
+function M.full()
+    if picking then return end
+    picking = true
+    undimmed(function()
+        local pid = awful.spawn.easy_async({ "bash", "-c", FULL }, function(_, err, _, code)
+            picking = false
+            dim_pause("shot", false)
+            if code ~= 0 then return failed("Screenshot", err) end
+            notify("Screenshot", "All screens copied to clipboard")
+        end)
+        if type(pid) ~= "number" then
+            picking = false
+            dim_pause("shot", false)
+            failed("Screenshot", tostring(pid))
+        end
     end)
 end
 

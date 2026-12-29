@@ -934,6 +934,8 @@ local function run_on_selection(argv)
     end)
 end
 
+local OLD_SHOTS = false   -- true: Print / Shift+Print use the old screenshot editor again
+
 -- custom shortcuts (from GNOME custom-keybindings)
 awful.keyboard.append_global_keybindings({
     awful.key({ modkey }, "F3", function() run_on_selection({ HOME .. "/scripts/smart-translate.sh" }) end,
@@ -948,16 +950,21 @@ awful.keyboard.append_global_keybindings({
         { description = "record area/window (again: stop)", group = "screenshot" }),
     awful.key({ "Control", "Mod1", "Shift" }, "#27", function() require("capture").record("screen") end,
         { description = "record whole screen (again: stop)", group = "screenshot" }),
-    -- Screenshot editor, as on GNOME. Its name is split in strings: a literal
-    -- name trips somewm's X11 pre-scan popup.
-    awful.key({}, "Print", function() awful.spawn({ "flame" .. "shot", "full", "--clipboard" }) end,
-        { description = "full screen → clipboard (screenshot editor)", group = "screenshot" }),
-    awful.key({ "Shift" }, "Print", function() 
+    -- Print / Shift+Print: grim + slurp + satty (capture.lua) on trial since
+    -- 2026-12-29. Roll back to the old editor: OLD_SHOTS = true, reload.
+    -- Its name is split in strings: a literal name trips somewm's X11 pre-scan popup.
+    awful.key({}, "Print", function()
+        if not OLD_SHOTS then return require("capture").full() end
+        awful.spawn({ "flame" .. "shot", "full", "--clipboard" })
+    end,
+        { description = "all screens → clipboard", group = "screenshot" }),
+    awful.key({ "Shift" }, "Print", function()
+        if not OLD_SHOTS then return require("capture").area() end
         -- portal file dialog: lives outside the editor's process, so it closes
         -- at once even when the editor is slow to exit after saving
         awful.spawn({ "env", "QT_QPA_PLATFORMTHEME=xdgdesktopportal", "flame" .. "shot", "gui" })
     end,
-        { description = "select area (screenshot editor)", group = "screenshot" }),
+        { description = "select area/window → annotate", group = "screenshot" }),
     awful.key({ "Control" }, "Print", function() require("capture").area() end,
         { description = "select area/window → annotate (satty)", group = "screenshot" }),
     awful.key({ modkey, "Control" }, "p", function()
