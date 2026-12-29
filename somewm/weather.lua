@@ -184,7 +184,21 @@ end
 -- Widget: emoji live in their own textboxes (colour-emoji glyphs swallow the
 -- foreground colour of text that follows them in the same layout).
 ---------------------------------------------------------------------------
+-- Fog is an SVG: Noto draws that emoji as an opaque square tile.
+local FOG = "🌫️"
 local function emoji(e, size)
+    if e == FOG then
+        local px = dpi(math.floor(size * 1.6 + 0.5))   -- about the emoji's size at this pt
+        return wibox.widget {
+            {
+                image = gears.filesystem.get_configuration_dir() .. "icons/fog.svg",
+                resize = true, forced_width = px, forced_height = px,
+                widget = wibox.widget.imagebox,
+            },
+            halign = "center", valign = "center",
+            widget = wibox.container.place,
+        }
+    end
     return wibox.widget {
         markup = string.format('<span font="Noto Color Emoji %d">%s</span>', size, e),
         halign = "center",
@@ -200,6 +214,8 @@ local function dim(s, size)
     return string.format('<span foreground="%s"%s>%s</span>', C.label,
         size and (' size="' .. size .. '"') or "", esc(s))
 end
+
+M.icon_widget = emoji   -- (icon, pt size) -> widget
 
 -- Current conditions for compact displays (bar): nil until the first fetch.
 function M.current()

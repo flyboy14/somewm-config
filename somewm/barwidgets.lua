@@ -842,7 +842,7 @@ function M.clock(s, args)
         visible = false,
     }
     -- weather: emoji and temperature in separate textboxes (emoji colour bug)
-    local wx_icon = wibox.widget { widget = wibox.widget.textbox, visible = false }
+    local wx_icon = wibox.widget { widget = wibox.container.margin, visible = false }
     local wx_temp = wibox.widget { widget = wibox.widget.textbox, visible = false }
     -- two click areas side by side: weather | time and indicators
     local wx = wibox.widget {
@@ -874,7 +874,7 @@ function M.clock(s, args)
         local cur = weather.current()
         wx.visible, wx_icon.visible, wx_temp.visible = cur ~= nil, cur ~= nil, cur ~= nil
         if not cur then return end
-        wx_icon:set_markup(string.format('<span font="Noto Color Emoji 9">%s</span>', cur.icon))
+        wx_icon.widget = weather.icon_widget(cur.icon, 9)
         wx_temp:set_markup(string.format('%d°C', cur.temp))
     end
     weather.on_update(render_weather, w)   -- w owns the listener
