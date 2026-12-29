@@ -740,6 +740,8 @@ screen.connect_signal("request::desktop_decoration", function(s)
             {
                 layout = wibox.layout.fixed.horizontal,
                 { widget = wibox.container.margin, left = dpi(6), s.mytaglist },
+                -- tmux sessions whose window was closed: hidden when none
+                require("tmuxsessions").widget(function(w) return ui.hover(w, { inset = 3, pad = 5, key = "tmux" }) end),
                 { widget = wibox.container.margin, left = dpi(8), s.mypromptbox },
             },
             {
@@ -765,9 +767,8 @@ screen.connect_signal("request::desktop_decoration", function(s)
                     widget = wibox.container.margin,
                 },
                 {   -- spacing 2 + pad 3 each side keeps the old 8px rhythm
-                    -- tmux sessions whose window was closed: hidden when none
-                    require("tmuxsessions").widget(function(w) return ui.hover(w, { inset = 3, pad = 5, key = "tmux" }) end),
                     -- removable + network drives: hidden (hover padding included) when none present
+                    require("capture").widget(function(w) return ui.hover(w, { inset = 3, pad = 3 }) end),
                     require("drives").widget(function(w) return ui.hover(w, { inset = 3, pad = 3 }) end),
                     ui.hover(mykbdlayout, { inset = 3 }),
                     ui.hover(netw.wifi(),      { inset = 3, pad = 3, key = "wifi" }),
@@ -938,9 +939,11 @@ awful.keyboard.append_global_keybindings({
     -- Super+F2 / Super+Shift+F2 intentionally unbound (old PT↔RU translate).
     awful.key({ modkey }, "k", function() run_on_selection({ HOME .. "/scripts/ltrans.sh" }) end,
         { description = "punto switch (fix layout)", group = "tools" }),
-    awful.key({ "Control", "Mod1" }, "r", function() awful.spawn("com.github.mohelm97.screenrecorder") end,
-        { description = "screen recorder", group = "tools" }),
-    -- Screenshots: grim (+ slurp for an area), straight to the clipboard.
+    -- Screen capture (capture.lua). Letters by keycode: #27 = r, works in ru too.
+    awful.key({ "Control", "Mod1" }, "#27", function() require("capture").record("area") end,
+        { description = "record area/window (again: stop)", group = "screenshot" }),
+    awful.key({ "Control", "Mod1", "Shift" }, "#27", function() require("capture").record("screen") end,
+        { description = "record whole screen (again: stop)", group = "screenshot" }),
     -- Screenshot editor, as on GNOME. Its name is split in strings: a literal
     -- name trips somewm's X11 pre-scan popup.
     awful.key({}, "Print", function() awful.spawn({ "flame" .. "shot", "full", "--clipboard" }) end,
@@ -951,8 +954,8 @@ awful.keyboard.append_global_keybindings({
         awful.spawn({ "env", "QT_QPA_PLATFORMTHEME=xdgdesktopportal", "flame" .. "shot", "gui" })
     end,
         { description = "select area (screenshot editor)", group = "screenshot" }),
-    awful.key({ "Control" }, "Print", function() take_screenshot("area", true) end,
-        { description = "select area → ~/Pictures/Screenshots + clipboard", group = "screenshot" }),
+    awful.key({ "Control" }, "Print", function() require("capture").area() end,
+        { description = "select area/window → annotate (satty)", group = "screenshot" }),
     awful.key({ modkey, "Control" }, "p", function()
         local s = awful.screenshot { interactive = true }
         s:refresh()
@@ -1246,22 +1249,6 @@ awful.keyboard.append_global_keybindings({
 
 local osd = require("osd")   -- volume/brightness/mic popup (osd.lua)
 
--- Screenshot helper: mode "full" | "area" (slurp); save=true also writes
--- ~/Pictures/Screenshots/YYYY-mm-dd_HH-MM-SS.png. Esc in slurp cancels quietly.
-function take_screenshot(mode, save)
-    local file = save and (HOME .. "/Pictures/Screenshots/" .. os.date("%Y-%m-%d_%H-%M-%S") .. ".png")
-    local geo = mode == "area" and 'g=$(slurp) || exit 1; ' or ""
-    local grim = mode == "area" and 'grim -g "$g" ' or "grim "
-    local cmd = geo .. (file
-        and (grim .. "'" .. file .. "' && wl-copy -t image/png < '" .. file .. "'")
-        or  (grim .. "- | wl-copy -t image/png"))
-    awful.spawn.easy_async_with_shell(cmd, function(_, _, _, code)
-        if code ~= 0 then return end
-        naughty.notification { title = "Screenshot", timeout = 2, app_name = "screenshot",
-            text = file and ("Saved " .. file:gsub("^" .. HOME, "~") .. " and copied") or "Copied to clipboard" }
-    end)
-end
-
 -- Backlight via logind (no root, no brightnessctl needed).
 -- Brightness: track the target in Lua (busctl is async, so re-reading sysfs
 -- between quick steps returned the old value and steps got lost), and step
@@ -1462,6 +1449,7 @@ ruled.client.connect_signal("request::rules", function()
         "com.saivert.pwvucontrol", "org.pulseaudio.pavucontrol", "pavucontrol",
         "qt6ct",
         "com.github.mohelm97.screenrecorder",
+        "com.gabm.satty", "org.satty.satty",
         "org.gnome.Zenity", "zenity",
         "gnome-disk-image-mounter", "gnome-disk-image-writer",
         "org.gnome.Shell.Extensions.GSConnect.Preferences",

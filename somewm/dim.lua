@@ -26,6 +26,7 @@ local cfg = {
                 "org.gnome.Loupe", "org.gnome.eog" },
 }
 local enabled = true
+local paused = {}      -- name -> true: lifted for now (capture.lua)
 local excluded = {}
 local pool = {}        -- free overlay wiboxes
 local used = {}        -- overlays shown in the current refresh
@@ -125,7 +126,7 @@ end
 local function refresh_now()
     local prev = used
     used = {}
-    if enabled then
+    if enabled and not next(paused) then
         for s in screen do
             local order = stack(s)
             local bright = bright_on(s, order)
@@ -166,6 +167,11 @@ function M.toggle()
 end
 
 function M.enabled() return enabled end
+-- Lift the dimming for a while without touching the user's on/off choice.
+function M.pause(name, on)
+    paused[name] = on and true or nil
+    M.refresh()
+end
 function M._overlays()   -- test hook: rectangles dimmed right now
     local out = {}
     for _, w in ipairs(used) do out[#out + 1] = w:geometry() end

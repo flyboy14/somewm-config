@@ -1,0 +1,11 @@
+# Screenshot editor, started by capture.lua. Enter or Ctrl+C = copy and close,
+# Ctrl+S = save to the file below and close, Esc = close.
+[general]
+early-exit = ["all"]
+copy-command = "wl-copy"
+output-filename = "~/Pictures/Screenshots/%Y-%m-%d_%H-%M-%S.png"
+initial-tool = "arrow"
+actions-on-enter = ["save-to-clipboard"]
+actions-on-escape = ["exit"]
+no-window-decoration = true
+resize = { mode = "smart" }

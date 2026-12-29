@@ -49,7 +49,9 @@ function M.scoped(cmd, name)
     local tag = (name or argv0(cmd) or "app"):gsub("[^%w_.-]", "_"):sub(1, 40)
     local unit = ("app-somewm-%s-%d%d.scope"):format(tag, os.time() % 100000, seq)
     local pre = { SYSTEMD_RUN, "--user", "--scope", "--slice=app.slice",
-                  "--collect", "--quiet", "--unit=" .. unit }
+                  "--collect", "--quiet", "--unit=" .. unit,
+                  -- by default systemd-run expands $VAR in the command ("$1" -> "")
+                  "--expand-environment=no" }
     for _, p in ipairs(LIMITS[tag] or {}) do pre[#pre + 1] = "--property=" .. p end
     pre[#pre + 1] = "--"
     if type(cmd) == "table" then
