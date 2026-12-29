@@ -122,7 +122,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | Win+Shift+A | Claude session history: search and reopen a closed session |
 | Win+G | ChatGPT quick ask |
 | Win+Shift+G | ChatGPT session history: search and reopen a closed Codex session |
-| Win+X | Notifications + calendar |
+| Win+X | Notifications + calendar (Shift+Esc while open: clear all notifications) |
 | Win+D | Toggle Do Not Disturb |
 | Alt+F3 | Clipboard history |
 | Print / Shift+Print / Super+Print | Screenshot: screen under the mouse → clipboard / area → satty / window → satty |

@@ -269,6 +269,14 @@ end
 
 local rebuild_popup   -- forward decl
 
+-- Empty the panel and dismiss live banners (Clear button, Shift+Esc).
+local function clear_all()
+    history = {}
+    naughty.destroy_all_notifications(nil, naughty.notification_closed_reason
+        and naughty.notification_closed_reason.dismissed_by_user or nil)
+    rebuild_popup()
+end
+
 -- Raise the window of the app that sent a notification, launching it when
 -- none is open. Also fires the notification's default action first, so apps
 -- that still listen (e.g. Slack) can jump to the right conversation.
@@ -583,12 +591,7 @@ local function notif_column()
                 naughty.suspended = not naughty.suspended
                 render_bells(); rebuild_popup()
             end),
-            header_button("Clear", function()
-                history = {}
-                naughty.destroy_all_notifications(nil, naughty.notification_closed_reason
-                    and naughty.notification_closed_reason.dismissed_by_user or nil)
-                rebuild_popup()
-            end),
+            header_button("Clear", clear_all),
             spacing = dpi(6),
             layout  = wibox.layout.fixed.horizontal,
         },
@@ -714,6 +717,19 @@ awesome.connect_signal("sharedetect::camera", function() rebuild_popup() end)
 awesome.connect_signal("sharedetect::mic", function() rebuild_popup() end)
 awesome.connect_signal("volume::mic_muted", function() rebuild_popup() end)   -- Mute/Unmute label
 
+-- Shift+Esc = the Clear button. Bound only while the panel is visible, so apps
+-- keep the key the rest of the time (same idea as plain Esc in escclose.lua).
+local clear_key = awful.key({ "Shift" }, "Escape", function() clear_all() end,
+    { description = "clear all notifications (panel open)", group = "somewm" })
+local clear_armed = false
+local function refresh_clear_key()
+    local want = popup.visible
+    if want == clear_armed then return end
+    clear_armed = want
+    if want then awful.keyboard.append_global_keybinding(clear_key)
+    else awful.keyboard.remove_global_keybinding(clear_key) end
+end
+
 local function toggle_popup(s)
     if not popup then
         popup = awful.popup {
@@ -729,6 +745,7 @@ local function toggle_popup(s)
             shape         = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(8)) end,
         }
         popup:connect_signal("mouse::leave", function() popup.visible = false end)
+        popup:connect_signal("property::visible", function() gears.timer.delayed_call(refresh_clear_key) end)
         require("ui").track(popup, "clock")
     end
     if popup.visible then
