@@ -765,6 +765,8 @@ screen.connect_signal("request::desktop_decoration", function(s)
                     widget = wibox.container.margin,
                 },
                 {   -- spacing 2 + pad 3 each side keeps the old 8px rhythm
+                    -- tmux sessions whose window was closed: hidden when none
+                    require("tmuxsessions").widget(function(w) return ui.hover(w, { inset = 3, pad = 5, key = "tmux" }) end),
                     -- removable + network drives: hidden (hover padding included) when none present
                     require("drives").widget(function(w) return ui.hover(w, { inset = 3, pad = 3 }) end),
                     ui.hover(mykbdlayout, { inset = 3 }),
