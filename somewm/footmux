@@ -1,17 +1,24 @@
 #!/bin/sh
 # foot + tmux behind Tilix's command line, for the launchers in this config:
-#   footmux [--working-directory=DIR] [-e COMMAND...]
-# COMMAND is a shell string (foot itself would take it as one program name).
+#   footmux [--working-directory=DIR] [--wait] [-e COMMAND... | -x PROGRAM ARG...]
+# COMMAND is a shell string (foot itself would take it as one program name);
+# -x takes separate arguments, spaces and all. --wait returns when the tab closes
+# (Worker deletes the script it runs in the terminal after that).
 # One foot window at most: if one is open, this adds a tab to it and raises it.
 # Without a command foot.ini's shell= starts tmux.
-dir=$HOME cmd=
+dir=$HOME cmd= wait=
 while [ $# -gt 0 ]; do
     case $1 in
         --working-directory=*) dir=${1#*=} ;;
+        --wait) wait=1 ;;
         -e) shift; cmd=$*; break ;;
+        -x) shift
+            for a; do cmd="$cmd '$(printf '%s\n' "$a" | sed "s/'/'\\\\''/g")'"; done
+            break ;;
     esac
     shift
 done
+dir=$(cd "$dir" 2>/dev/null && pwd) || dir=$HOME
 unset TMUX TMUX_PANE
 command -v tmux >/dev/null || exec foot -D "$dir" ${cmd:+sh -c "$cmd"}
 
@@ -21,13 +28,20 @@ window() {
         sort -rn | sed -n '1s/^[0-9]* //p'
 }
 
+wait_closed() {   # PANE
+    exec 9>&-
+    [ -n "$wait" ] && [ -n "$1" ] || return 0
+    while tmux list-panes -a -F '#{pane_id}' 2>/dev/null | grep -qx "$1"; do sleep 0.3; done
+}
+
 # Launches wait for each other, so two quick clicks don't open two windows
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/footmux.lock"
 flock -w 6 9
 
 win=$(window)
-if [ -n "$win" ] && tmux new-window -t "${win#* }:" -c "$dir" ${cmd:+"$cmd"} 9>&-; then
+if [ -n "$win" ] && pane=$(tmux new-window -P -F '#{pane_id}' -t "${win#* }:" -c "$dir" ${cmd:+"$cmd"} 9>&-); then
     somewm-client eval "require('claude').raise_pid(${win%% *})" >/dev/null 2>&1 9>&-
+    wait_closed "$pane"
     exit 0
 fi
 
@@ -42,3 +56,5 @@ fi
 # hold the lock until the window is up
 i=0
 while [ $i -lt 50 ] && [ -z "$(window)" ]; do sleep 0.1; i=$((i + 1)); done
+win=$(window)
+[ -z "$win" ] || wait_closed "$(tmux list-panes -t "${win#* }:" -F '#{pane_id}' | head -1)"
