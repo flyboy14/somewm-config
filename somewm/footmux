@@ -14,4 +14,7 @@ done
 unset TMUX TMUX_PANE
 [ -n "$cmd" ] || exec foot -D "$dir"
 command -v tmux >/dev/null || exec foot -D "$dir" sh -c "$cmd"
-exec foot -D "$dir" tmux new-session -c "$dir" "$cmd"
+# saved sessions first (once per login), so they don't clash with the new one
+exec foot -D "$dir" sh -c '
+    r=$HOME/.config/tmux/tmux-sessions; [ -x "$r" ] && "$r" restore
+    exec tmux new-session -c "$1" "$2"' sh "$dir" "$cmd"

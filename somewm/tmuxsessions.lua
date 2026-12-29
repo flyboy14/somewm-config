@@ -1,7 +1,7 @@
 -- tmuxsessions.lua: tmux sessions left running after their window was closed.
 --   * hidden while every session has a window
 --   * icon + count otherwise; click → list: row click reopens the session in a
---     terminal, ✕ kills it, "Kill all" kills every one listed. If something
+--     terminal, ✎ renames it, ✕ kills it, "Kill all" kills every one listed. If something
 --     other than a shell is running, killing takes a second click.
 -- Refreshed by tmux hooks (tmux.conf: client-attached, client-detached, ...
 -- call M.refresh through somewm-client), with a slow poll as a fallback.
@@ -27,6 +27,7 @@ local armed           -- what a second click kills: a session id or "all"
 local outers = setmetatable({}, { __mode = "k" })
 local counts = setmetatable({}, { __mode = "k" })
 local popup, render
+local renaming          -- { id, box } while a name is being edited
 
 -- ------------------------------------------------------------------ data
 local SEP = "|:|"
@@ -75,7 +76,8 @@ local function update()
     for o in pairs(outers) do o.visible = #sessions > 0 end
     for t in pairs(counts) do t.text = tostring(#sessions) end
     if popup and popup.visible then
-        if #sessions == 0 then popup.visible = false else render() end
+        if #sessions == 0 then popup.visible = false
+        elseif not renaming then render() end   -- a redraw would drop the text being typed
     end
 end
 
@@ -121,6 +123,46 @@ local function ask_kill(key, list)
     end
 end
 
+local function stop_rename()
+    if not renaming then return end
+    renaming = nil
+    awful.keygrabber.stop()
+end
+
+local function rename(s, name)
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" or name == s.name then return end
+    awful.spawn.easy_async({ "tmux", "-u", "rename-session", "-t", s.id .. ":", "--", name }, function(_, err, _, code)
+        if code ~= 0 then
+            require("naughty").notification { title = "Couldn't rename the session", text = err }
+        end
+        M.refresh()
+    end)
+end
+
+local function start_rename(s)
+    stop_rename()
+    armed = nil
+    renaming = { id = s.id, box = wibox.widget.textbox() }
+    local this = renaming
+    render()
+    awful.prompt.run {
+        textbox       = this.box,
+        text          = s.name,
+        bg_cursor     = P.accent,
+        exe_callback  = function(name) rename(s, name) end,
+        done_callback = function()
+            if renaming == this then renaming = nil end
+            if popup.visible then render() end
+        end,
+    }
+end
+
+-- clicking a window ends the edit, otherwise typing would still land in it
+client.connect_signal("button::press", function()
+    if renaming then popup.visible = false end
+end)
+
 -- ------------------------------------------------------------------ dropdown
 local function ago(t)
     local s = math.max(0, os.time() - t)
@@ -143,9 +185,13 @@ end
 local function row(s)
     local path = s.path
     if HOME ~= "" and (path == HOME or path:sub(1, #HOME + 1) == HOME .. "/") then path = "~" .. path:sub(#HOME + 1) end
-    local title = s.title ~= "" and s.title or s.cmd
-    local sub = armed == s.id and span(P.red, (s.busy or s.cmd) .. " is running, click ✕ again to kill", 'size="small"')
-        or span(P.dim, path .. (s.panes > 1 and " · " .. s.panes .. " panes" or "") .. " · " .. ago(s.activity),
+    local editing = renaming and renaming.id == s.id
+    local what = s.title ~= "" and s.title or s.cmd
+    local named = not s.name:match("^%d+$")   -- tmux numbers the ones nobody named
+    local title = named and s.name or what
+    local sub = editing and span(P.dim, "Enter = save · Esc = cancel", 'size="small"')
+        or armed == s.id and span(P.red, (s.busy or s.cmd) .. " is running, click ✕ again to kill", 'size="small"')
+        or span(P.dim, (named and what .. " · " or "") .. path .. (s.panes > 1 and " · " .. s.panes .. " panes" or "") .. " · " .. ago(s.activity),
                 'size="small"')
     local left = wibox.widget {
         {
@@ -154,14 +200,24 @@ local function row(s)
             valign = "center", widget = wibox.container.place,
         },
         {
-            { markup = span(P.fg, title), ellipsize = "end", widget = wibox.widget.textbox },
+            editing and renaming.box or { markup = span(P.fg, title), ellipsize = "end", widget = wibox.widget.textbox },
             { markup = sub, ellipsize = "middle", widget = wibox.widget.textbox },
             layout = wibox.layout.fixed.vertical,
         },
         spacing = dpi(10),
         layout  = wibox.layout.fixed.horizontal,
     }
-    left:buttons(awful.button({}, 1, function() attach(s) end))
+    if not editing then left:buttons(awful.button({}, 1, function() attach(s) end)) end
+    local pen = hoverable(wibox.widget {
+        {
+            { image = icon("pencil", dpi(14), P.dim),
+              forced_width = dpi(14), forced_height = dpi(14), widget = wibox.widget.imagebox },
+            margins = dpi(6), widget = wibox.container.margin,
+        },
+        shape  = ui.rounded(dpi(5)),
+        widget = wibox.container.background,
+    }, function() return P.accent .. "55" end)
+    pen:buttons(awful.button({}, 1, function() start_rename(s) end))
     local x = hoverable(wibox.widget {
         {
             { image = icon("x", dpi(16), armed == s.id and P.red or P.fg),
@@ -174,7 +230,7 @@ local function row(s)
     x:buttons(awful.button({}, 1, function() ask_kill(s.id, { s }) end))
     return hoverable(wibox.widget {
         {
-            { left, nil, { x, valign = "center", widget = wibox.container.place },
+            { left, nil, { { pen, x, layout = wibox.layout.fixed.horizontal }, valign = "center", widget = wibox.container.place },
               layout = wibox.layout.align.horizontal },
             left = dpi(10), right = dpi(6), top = dpi(6), bottom = dpi(6),
             widget = wibox.container.margin,
@@ -226,7 +282,12 @@ function M.dropdown()
             border_color = P.accent,
             shape        = ui.rounded(dpi(8)),
         }
-        popup:connect_signal("mouse::leave", function() popup.visible = false end)
+        popup:connect_signal("mouse::leave", function()
+            if not renaming then popup.visible = false end
+        end)
+        popup:connect_signal("property::visible", function()
+            if not popup.visible then stop_rename() end
+        end)
         ui.on_accent(function(col) popup.border_color = col end)
         ui.track(popup, "tmux")
     end
@@ -276,7 +337,7 @@ function M.widget(wrap)
 end
 
 M._sessions = function() return sessions, armed end   -- test hooks
-M._attach, M._ask_kill, M._parse = attach, ask_kill, parse
+M._attach, M._ask_kill, M._parse, M._start_rename = attach, ask_kill, parse, start_rename
 
 gears.timer { timeout = cfg.poll, autostart = true, callback = M.refresh }
 M.refresh()
