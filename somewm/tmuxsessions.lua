@@ -5,7 +5,8 @@
 --     as a bubble under the icon, then stays in the list until its tab has been
 --     looked at. Click = go to its pane, right click = dismiss.
 --   * icon + count otherwise; click → list: row click reopens the session as
---     tabs of the open terminal (a new window if there is none), ✎ renames it, ✕ kills it, "Kill all" kills every one listed. If something
+--     tabs of the open terminal (a new window if there is none), ✎ renames it, ✕ kills it,
+--     "Attach all" reopens and "Kill all" kills every one listed. If something
 --     other than a shell is running, killing takes a second click.
 -- Refreshed by tmux hooks (tmux.conf: client-attached, client-detached, ...
 -- call M.refresh through somewm-client), with a slow poll as a fallback.
@@ -133,6 +134,22 @@ end
 local function attach(s)
     if popup then popup.visible = false end
     require("claude").jump_tmux({ pid = s.pid, title = "" }, nil, s.pane)
+end
+
+-- Reopen every session as tabs of one window, in the order they were created,
+-- and show the most recently used one.
+local function attach_all()
+    if #sessions == 0 then return end
+    local last, list = sessions[1], { (table.unpack or unpack)(sessions) }
+    if popup then popup.visible = false end
+    table.sort(list, function(a, b) return tonumber(a.id:sub(2)) < tonumber(b.id:sub(2)) end)
+    -- first in line = the session they gather in when no terminal is open
+    local argv = { gears.filesystem.get_configuration_dir() .. "tmuxadopt", "--all", last.pane }
+    for _, s in ipairs(list) do argv[#argv + 1] = s.pane end
+    awful.spawn.easy_async(argv, function()
+        attach(last)
+        M.refresh()   -- moving tabs around may not fire any hook
+    end)
 end
 
 -- Kill the given sessions, except any that got a window in the meantime.
@@ -340,6 +357,20 @@ local function row(s)
     }, function() return P.bg1 end)
 end
 
+local function attach_all_row()
+    local box = hoverable(wibox.widget {
+        {
+            { markup = span(P.fg, "Attach all"), halign = "center", widget = wibox.widget.textbox },
+            margins = dpi(6), widget = wibox.container.margin,
+        },
+        shape  = ui.rounded(dpi(6)),
+        forced_width = cfg.row_width,
+        widget = wibox.container.background,
+    }, function() return P.accent .. "55" end)
+    box:buttons(awful.button({}, 1, attach_all))
+    return box
+end
+
 local function kill_all_row()
     local box = hoverable(wibox.widget {
         {
@@ -363,7 +394,10 @@ render = function()
     for i = 1, math.min(#finished, 8) do rows[#rows + 1] = finished_row(finished[i]) end
     if #sessions > 0 then heading("Detached tmux sessions") end
     for _, s in ipairs(sessions) do rows[#rows + 1] = row(s) end
-    if #sessions > 1 then rows[#rows + 1] = kill_all_row() end
+    if #sessions > 1 then
+        rows[#rows + 1] = attach_all_row()
+        rows[#rows + 1] = kill_all_row()
+    end
     popup.widget = wibox.widget { rows, margins = dpi(8), widget = wibox.container.margin }
 end
 
@@ -536,6 +570,7 @@ end
 M._sessions = function() return sessions, armed end   -- test hooks
 M._finished = function() return finished, bubble end
 M._go_to, M._dismiss = go_to, dismiss
+M._attach_all = attach_all
 M._attach, M._ask_kill, M._parse, M._start_rename = attach, ask_kill, parse, start_rename
 
 gears.timer { timeout = cfg.poll, autostart = true, callback = M.refresh }
