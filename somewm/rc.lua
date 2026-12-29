@@ -1509,6 +1509,14 @@ ruled.client.connect_signal("request::rules", function()
         properties = { floating = true, ontop = true, raise = true },
     }
 
+    -- Gallean saves "fullscreen" but its (XWayland) window still opens as a
+    -- normal tile: open it fullscreen here. F11 toggles.
+    ruled.client.append_rule {
+        id         = "gallean-fullscreen",
+        rule       = { class = "^Gallean$", type = "normal" },
+        properties = { fullscreen = true },
+    }
+
     -- Screenshot editor's capture overlay: must cover the whole output (incl.
     -- the bar), sit above everything and follow you across workspaces;
     -- otherwise it lands at the workarea (y=26) and selections are offset.
