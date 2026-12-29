@@ -407,6 +407,7 @@ do  -- tooltips stay hidden while any bar dropdown is open (barwidgets wrapper)
     _G.somewm_dropdown_open = function() return M.is_open() or (prev and prev() or false) end
 end
 
+local anchor_x   -- set while opening by key: centre on the bar icon, not the pointer
 function M.dropdown()
     if not popup then
         popup = awful.popup {
@@ -437,7 +438,7 @@ function M.dropdown()
     local wa, mc = s.workarea, mouse.coords()
     local width = cfg.row_width + 2 * dpi(8) + 2 * dpi(2)
     popup.screen = s
-    popup.x = math.max(wa.x + dpi(6), math.min(mc.x - math.floor(width / 2), wa.x + wa.width - width - dpi(6)))
+    popup.x = math.max(wa.x + dpi(6), math.min((anchor_x or mc.x) - math.floor(width / 2), wa.x + wa.width - width - dpi(6)))
     popup.y = wa.y + dpi(6)
     for t in pairs(_G.somewm_tooltips or {}) do
         if t.visible then t.visible = false end
@@ -535,6 +536,25 @@ awesome.connect_signal("exit", function()
 end)
 
 -- ------------------------------------------------------------------ widget
+-- Win+I: open under the bar icon with the pointer on it, ready to click.
+function M.toggle_by_key()
+    if not M.is_open() and #sessions + #finished == 0 then
+        require("naughty").notification { title = "tmux", text = "No detached sessions", timeout = 2 }
+        return
+    end
+    local g = widget_geometry(awful.screen.focused())
+    anchor_x = g and math.floor(g.x + g.width / 2)
+    local ok, err = pcall(M.dropdown)
+    anchor_x = nil
+    if not ok then error(err) end
+    if not M.is_open() then return end
+    require("gears").timer.delayed_call(function()   -- its size is known after the layout
+        if M.is_open() then
+            mouse.coords({ x = popup.x + math.floor(popup.width / 2), y = popup.y + math.floor(popup.height / 2) }, true)
+        end
+    end)
+end
+
 function M.widget(wrap)
     local count = wibox.widget { text = tostring(#sessions), widget = wibox.widget.textbox }
     local img = wibox.widget { image = icon("terminal", dpi(16), icon_color()),

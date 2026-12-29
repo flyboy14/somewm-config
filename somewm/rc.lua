@@ -840,6 +840,8 @@ awful.keyboard.append_global_keybindings({
     end, { description = "lua execute prompt", group = "somewm" }),
     awful.key({ modkey }, "x", function() barwidgets.toggle_center() end,
         { description = "notifications + calendar", group = "somewm" }),
+    awful.key({ modkey }, "#31", function() require("tmuxsessions").toggle_by_key() end,   -- #31 = i, layout-independent
+        { description = "detached tmux sessions", group = "somewm" }),
     awful.key({ modkey }, "#40", function() barwidgets.toggle_dnd() end,   -- #40 = d, layout-independent
         { description = "toggle Do Not Disturb", group = "somewm" }),
     -- (keyboard us/ru switch: Alt+Shift via xkb grp:alt_shift_toggle, or the EN/RU indicator)
@@ -1820,7 +1822,26 @@ local notif_template = {
                     spacing    = dpi(8),
                     layout     = wibox.layout.fixed.horizontal,
                 },
-                naughty.list.actions,
+                -- buttons with visible edges: the default ones have a blank,
+                -- clickable icon area (a click "between" two hit the right one)
+                {
+                    base_layout = wibox.widget {
+                        spacing = dpi(8),
+                        layout  = wibox.layout.fixed.horizontal,
+                    },
+                    widget_template = {
+                        {
+                            { id = "text_role", widget = wibox.widget.textbox },
+                            left = dpi(12), right = dpi(12), top = dpi(4), bottom = dpi(4),
+                            widget = wibox.container.margin,
+                        },
+                        bg     = require("ui").C.bg1,
+                        shape  = function(cr, w, h) gears.shape.rounded_rect(cr, w, h, dpi(5)) end,
+                        widget = wibox.container.background,
+                    },
+                    style  = { underline_normal = false, underline_selected = false },
+                    widget = naughty.list.actions,
+                },
                 spacing = dpi(10),
                 layout  = wibox.layout.fixed.vertical,
             },

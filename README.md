@@ -111,6 +111,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | Win+Tab / Win+Shift+Tab | Next / previous taskbar tab (minimized included) |
 | Alt+Tab | Switch windows |
 | Win+T | Toggle always on top |
+| Win+I | Detached tmux sessions |
 | Win+F, F11 | Toggle floating, fullscreen |
 | Win+M | (Un)maximize |
 | Alt+F4, Win+Shift+C | Close |
