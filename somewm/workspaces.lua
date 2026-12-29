@@ -1,6 +1,6 @@
 -- GNOME workspace setup ported to somewm tags.
 --
---  * Static 8 workspaces (org.gnome.mutter dynamic-workspaces=false,
+--  * Static 9 workspaces (org.gnome.mutter dynamic-workspaces=false,
 --    wm.preferences workspace-names) on every monitor
 --    (mutter workspaces-only-on-primary=false).
 --  * auto-move-windows: app -> workspace defaults (application-list).
@@ -14,7 +14,7 @@ local ruled = require("ruled")
 
 local M = {}
 
-M.names = { "home", "web", "ed", "ide", "media", "vm", "etc", "im" }
+M.names = { "home", "web", "ed", "ide", "media", "vm", "game", "etc", "im" }
 
 -- Keys are lowercased Wayland app_id or X11 WM_CLASS/instance.
 M.static = {
@@ -39,6 +39,9 @@ M.static = {
     ["vlc"]                         = "media",
     ["org.videolan.vlc"]            = "media",
     ["mpv"]                         = "media",
+    -- game
+    ["gallean"]                     = "game",
+    ["fheroes2"]                    = "game",
     -- etc
     ["rqbit-desktop"]               = "etc",
     -- vm

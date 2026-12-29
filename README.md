@@ -74,7 +74,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
   - a browser opening a link you just clicked in another app
   - an app whose tray icon you just clicked
   - apps listed in `M.follow` in `workspaces.lua` (VLC here)
-- **Workspaces**: `home web ed ide media vm etc im`. Apps go to the workspace
+- **Workspaces**: `home web ed ide media vm game etc im`. Apps go to the workspace
   in `M.static`. If you move an app by hand, that's remembered in
   `~/.cache/somewm/workspace-memory` (Win+Shift+Backspace forgets it).
   Apps in `M.pinned` always go to their workspace.
