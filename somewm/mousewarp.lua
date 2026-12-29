@@ -106,6 +106,25 @@ end
 
 function M.to_focused() warp_to_client(client.focus) end
 
+-- For a window the user just asked for (capture.lua's editor): put the pointer
+-- on it even if hovering took the focus away while it was opening. Waits until
+-- its geometry has settled and no button is held; gives up after ~2 s.
+function M.to_new(c)
+    local tries, last = 0, nil
+    gears.timer.start_new(M.delay, function()
+        tries = tries + 1
+        if not c.valid or tries > 40 then return false end
+        local g = c:geometry()
+        local key = table.concat({ g.x, g.y, g.width, g.height }, ",")
+        local settled = key == last
+        last = key
+        if not settled or busy() or not c:isvisible() then return true end
+        warp_to_client(c)
+        if M.enabled and client.focus ~= c then c:activate { context = "new_window", raise = true } end
+        return false
+    end)
+end
+
 -- Workspace switches leave the pointer alone: focus restored by a tag switch
 -- arrives as request::activate "autofocus.check_focus_tag", or as
 -- "autofocus.check_focus" right after a tag selection change (the same

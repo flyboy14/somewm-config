@@ -250,6 +250,7 @@ require("ruled").client.append_rule {
             c.height = h
             awful.placement.centered(c, { honor_workarea = true })
         end
+        if not awesome.startup then require("mousewarp").to_new(c) end
     end,
 }
 local function keep_editor_top(c)
