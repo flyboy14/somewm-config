@@ -581,6 +581,17 @@ local function start_repeat(mods, key, fn)
     end)
 end
 
+-- The search always types English: under the ru layout each key counts as the
+-- us key in the same position. The layout itself is not switched, so
+-- kblayout.lua's per-app memory and the indicator stay as they are.
+local PUNCT = { bracketleft = "[", bracketright = "]", semicolon = ";", apostrophe = "'",
+    comma = ",", period = ".", grave = "`" }
+local function english(key)
+    if ulen(key) ~= 1 or #key == 1 then return key end   -- named key or already ASCII
+    local l = require("kbfix").latin(GLib.utf8_strdown(key, -1))
+    return PUNCT[l] or l
+end
+
 local function on_key(mods, key)
     mousewarp.rest()
     local ctrl, alt = false, false
@@ -605,6 +616,7 @@ local function on_key(mods, key)
     if ctrl and key == "u" then state.query = ""; apply_filter(); return render() end
     if ctrl or alt then return end
     if key == "space" then key = " " end
+    key = english(key)
     if ulen(key) == 1 then
         state.query = state.query .. key
         apply_filter(); render()

@@ -544,19 +544,8 @@ screen.connect_signal("request::desktop_decoration", function(s)
     -- Completion must use bash: somewm wraps io.popen in `sh -c "<cmd>"`
     -- (double quotes), so the zsh completer's $vars get expanded by the
     -- outer sh and it returns nothing. bash's `compgen` survives the wrapper.
-    -- Ctrl+V pastes the CLIPBOARD (built-in Shift+Insert pastes PRIMARY).
-    -- Hooks can only replace the whole command, so text is appended at the
-    -- end; newlines become spaces. Cyrillic_em = "v" key under the ru layout.
-    -- Reads the newest cliphist entry (fed by clipboard.lua's wl-paste
-    -- watchers): a synchronous wl-paste from inside the compositor deadlocks
-    -- (it waits on the compositor we are blocking) until popen's 3s timeout.
-    local function prompt_paste(cmd)
-        local f = io.popen("cliphist list 2>/dev/null | head -n1 | grep -vF '[[ binary data' | cliphist decode 2>/dev/null")
-        local clip = f and f:read("*a") or ""
-        if f then f:close() end
-        clip = clip:gsub("[\r\n]+", " ")
-        return cmd .. clip, false  -- false = keep the prompt open
-    end
+    -- Ctrl+V pastes the CLIPBOARD at the cursor (keyrepeat.lua; built-in
+    -- Shift+Insert pastes PRIMARY).
     s.mypromptbox = awful.widget.prompt {
         prompt      = "> ",
         history_max = 200,
@@ -568,10 +557,6 @@ screen.connect_signal("request::desktop_decoration", function(s)
                 { os.getenv("SHELL") or "/bin/sh", "-c", cmd },
                 cmd:match("^%s*(%S+)"):match("([^/]+)$")))
         end,
-        hooks = {
-            { { "Control" }, "v",           prompt_paste },
-            { { "Control" }, "Cyrillic_em", prompt_paste },
-        },
     }
 
     s.mylayoutbox = awful.widget.layoutbox {
