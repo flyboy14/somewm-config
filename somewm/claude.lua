@@ -1192,6 +1192,8 @@ M.jump_tmux = jump_tmux
 M._start_rename = start_rename
 M._panel = function() return panel, renaming end
 M._client_for = client_for_session
+-- Raise the window a process lives in (footmux: the foot it added a tab to)
+function M.raise_pid(pid) raise(client_for_session({ pid = pid, title = "" })) end
 M._tilix_id = tilix_id
 
 gears.timer { timeout = 3, autostart = true, call_now = true, callback = refresh_sessions }

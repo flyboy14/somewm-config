@@ -114,7 +114,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | Win+F, F11 | Toggle floating, fullscreen |
 | Win+M | (Un)maximize |
 | Alt+F4, Win+Shift+C | Close |
-| Win+Return | Terminal (run-or-raise) · Win+Shift+Return: new terminal |
+| Win+Return | Terminal (run-or-raise) · Win+Shift+Return: new terminal tab |
 | Win+N / B / L / S / Z / P / J … | Run-or-raise: Firefox, qutebrowser, VS Code, Slack, Telegram, 1Password, Tidal … |
 | Win (tap) / Alt+F2 | App launcher (`launcher.lua`, `winkey.lua`) / run prompt in the bar |
 | Win+A | Claude quick ask |

@@ -881,7 +881,7 @@ awful.keyboard.append_global_keybindings({
     awful.key({ "Mod1" }, "F3", function() clipboard.toggle() end,
         { description = "clipboard history", group = "clipboard" }),
     awful.key({ modkey, "Shift" }, "Return", function() awful.spawn(terminal) end,
-        { description = "new terminal window", group = "launcher" }),
+        { description = "new terminal tab", group = "launcher" }),
 })
 
 -- run-or-raise (from ~/.config/run-or-raise/shortcuts.conf)

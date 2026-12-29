@@ -6,7 +6,7 @@
 --
 --   local weather = require("weather")
 --   weather.on_update(fn)        -- called after each refresh
---   weather.card()               -- widget for the clock panel
+--   weather.card(on_click)       -- widget for the clock panel
 
 local awful     = require("awful")
 local gears     = require("gears")
@@ -211,7 +211,14 @@ function M.current()
     }
 end
 
-function M.card()
+-- The `weather` alias (.zshrc) in a terminal tab; the shell stays open after it.
+function M.open_terminal()
+    pcall(function() require("workspaces").note_launch("foot") end)
+    awful.spawn({ gears.filesystem.get_configuration_dir() .. "footmux", "-e", "zsh -ic 'weather; exec zsh'" })
+end
+
+-- on_click: left click on the card; right click refreshes
+function M.card(on_click)
     local cur = state.cur
     if not cur then
         return text(dim(state.err or "Loading weather…"))
@@ -247,8 +254,10 @@ function M.card()
         spacing = dpi(10),
         layout  = wibox.layout.fixed.vertical,
     }
-    -- click: refresh now (re-geolocates if the cached location is stale)
-    w:buttons { awful.button({}, 1, refresh) }
+    w:buttons {
+        awful.button({}, 1, on_click or M.open_terminal),
+        awful.button({}, 3, refresh),   -- re-geolocates if the cached location is stale
+    }
     return w
 end
 

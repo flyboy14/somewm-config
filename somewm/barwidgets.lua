@@ -684,7 +684,10 @@ local function popup_content()
     local right = wibox.widget { spacing = dpi(8), layout = wibox.layout.fixed.vertical }
     local priv = privacy_card()
     if priv then right:add(priv) end
-    right:add(card(calendar_column()), card(world_column()), card(weather.card()))
+    right:add(card(calendar_column()), card(world_column()), card(weather.card(function()
+        popup.visible = false
+        weather.open_terminal()
+    end)))
     return wibox.widget {
         {
             notif_column(),
@@ -824,22 +827,27 @@ function M.clock(s, args)
     -- weather: emoji and temperature in separate textboxes (emoji colour bug)
     local wx_icon = wibox.widget { widget = wibox.widget.textbox, visible = false }
     local wx_temp = wibox.widget { widget = wibox.widget.textbox, visible = false }
-    local w = wibox.widget {
+    -- two click areas side by side: weather | time and indicators
+    local wx = wibox.widget {
         {
-            {
-                {
-                    wx_icon, wx_temp,
-                    spacing = dpi(3),
-                    layout  = wibox.layout.fixed.horizontal,
-                },
-                { format = args.format or "%a %b %d  %-I:%M %p", widget = wibox.widget.textclock },
-                dot, dnd,
-                require("sharedetect").widget(),   -- red screen-share / camera icons
-                spacing = dpi(9),
-                layout  = wibox.layout.fixed.horizontal,
-            },
-            left = dpi(8), right = dpi(8), widget = wibox.container.margin,
+            wx_icon, wx_temp,
+            spacing = dpi(3),
+            layout  = wibox.layout.fixed.horizontal,
         },
+        left = dpi(8), right = dpi(4), visible = false, widget = wibox.container.margin,
+    }
+    local time = wibox.widget {
+        {
+            { format = args.format or "%a %b %d  %-I:%M %p", widget = wibox.widget.textclock },
+            dot, dnd,
+            require("sharedetect").widget(),   -- red screen-share / camera icons
+            spacing = dpi(9),
+            layout  = wibox.layout.fixed.horizontal,
+        },
+        left = dpi(5), right = dpi(8), widget = wibox.container.margin,
+    }
+    local w = wibox.widget {
+        { wx, time, layout = wibox.layout.fixed.horizontal },
         shape  = rounded(dpi(4)),
         widget = wibox.container.background,
     }
@@ -847,7 +855,7 @@ function M.clock(s, args)
     clocks[w] = true
     local function render_weather()
         local cur = weather.current()
-        wx_icon.visible, wx_temp.visible = cur ~= nil, cur ~= nil
+        wx.visible, wx_icon.visible, wx_temp.visible = cur ~= nil, cur ~= nil, cur ~= nil
         if not cur then return end
         wx_icon:set_markup(string.format('<span font="Noto Color Emoji 9">%s</span>', cur.icon))
         wx_temp:set_markup(string.format('%d°C', cur.temp))
@@ -861,7 +869,11 @@ function M.clock(s, args)
             return cur and string.format("%s, %d°C — %s", cur.desc, cur.temp, cur.place) or os.date("%A, %B %-d")
         end,
     }
-    w:buttons {
+    wx:buttons {
+        awful.button({}, 1, weather.open_terminal),
+        awful.button({}, 3, function() toggle_popup(s) end),
+    }
+    time:buttons {
         awful.button({}, 1, function() toggle_popup(s) end),
         awful.button({}, 3, function() toggle_popup(s) end),   -- DND: button in the panel
     }
