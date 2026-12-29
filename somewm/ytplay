@@ -2,6 +2,14 @@
 # Play the link in the clipboard with mpv (Super+Y)
 url=$(timeout 2 wl-paste -n --type text 2>/dev/null | head -n 1 | tr -d '[:space:]')
 case $url in
-    http://?*|https://?*) exec mpv --force-window=immediate -- "$url" ;;
+    http://?*|https://?*) ;;
+    *) exec notify-send -a mpv "No link in the clipboard" "Copy a video link first, then press Super+Y" ;;
 esac
-exec notify-send -a mpv "No link in the clipboard" "Copy a video link first, then press Super+Y"
+mpv --force-window=immediate -- "$url"
+rc=$?
+# 1 = mpv could not start, 2 = nothing could be played (closing the window is 0)
+case $rc in
+    1|2) notify-send -a mpv "Can't play this link" \
+            "$(printf '%s' "$url" | cut -c1-200 | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')" ;;
+esac
+exit $rc
