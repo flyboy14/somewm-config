@@ -881,7 +881,7 @@ awful.keyboard.append_global_keybindings({
     ror.key({ modkey }, "j",     "tidal-hifi --enable-features=UseOzonePlatform --ozone-platform-hint=auto",
                                                       { "tidal-hifi" },   "tidal"),
     ror.key({ modkey }, "v",     "twitch",            { "twitch" },       "twitch"),
-    ror.key({ modkey }, "p",     "1password",         { "1password", "onepassword" },    "1password"),
+    ror.key({ modkey }, "p",     "bitwarden",         { "bitwarden" },    "bitwarden"),
     ror.key({ modkey }, "c",     "gnome-calculator",  { "calculator" },   "calculator"),
     ror.key({ modkey }, "l",     "code-oss",          { "code-oss", "code - oss" }, "code-oss"),
     ror.key({ modkey }, "grave", "worker",            { "worker" },       "worker"),
@@ -966,7 +966,7 @@ awful.keyboard.append_global_keybindings({
     end, { description = "native screenshot (region/window)", group = "screenshot" }),
 })
 
--- displays (displays.lua): GNOME Super+P style switcher (Super+P = 1password here)
+-- displays (displays.lua): GNOME Super+P style switcher (Super+P = bitwarden here)
 awful.keyboard.append_global_keybindings({
     awful.key({}, "XF86Display", function() require("displays").cycle() end,
         { description = "switch display mode (join/mirror/external/built-in)", group = "screen" }),
@@ -1461,6 +1461,7 @@ ruled.client.connect_signal("request::rules", function()
         -- password managers
         "org.keepassxc.KeePassXC", "keepassxc", "KeePassXC",
         "1Password", "1password", "com.onepassword.OnePassword",
+        "bitwarden", "Bitwarden", "com.bitwarden.desktop",
         -- media viewers
         "org.gnome.eog", "eog", "org.gnome.Loupe",
         "mpv", "vlc", "org.videolan.VLC",
@@ -1618,7 +1619,8 @@ ruled.client.connect_signal("request::rules", function()
     ruled.client.append_rule {
         id         = "passwords",
         rule_any   = { class = { "^org%.keepassxc%.KeePassXC$", "^keepassxc$", "^KeePassXC$",
-                                 "^1Password$", "^1password$", "^com%.onepassword%.OnePassword$" } },
+                                 "^1Password$", "^1password$", "^com%.onepassword%.OnePassword$",
+                                 "^[Bb]itwarden$", "^com%.bitwarden%.desktop$" } },
         properties = { floating = true, ontop = true },
     }
 
