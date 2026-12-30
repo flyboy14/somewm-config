@@ -7,7 +7,8 @@
 --   * icon + count otherwise; click → list: row click reopens the session as
 --     tabs of the open terminal (a new window if there is none), ✎ renames it, ✕ kills it,
 --     "Attach all" reopens and "Kill all" kills every one listed. If something
---     other than a shell is running, killing takes a second click.
+--     other than a shell is running, killing takes a second click. The list
+--     stays open until a click elsewhere or Esc.
 -- Refreshed by tmux hooks (tmux.conf: client-attached, client-detached, ...
 -- call M.refresh through somewm-client), with a slow poll as a fallback.
 --   require("tmuxsessions").widget(wrap)   -- wrap(w) → outer widget (ui.hover)
@@ -232,10 +233,33 @@ local function start_rename(s)
     }
 end
 
--- clicking a window ends the edit, otherwise typing would still land in it
-client.connect_signal("button::press", function()
-    if renaming then popup.visible = false end
-end)
+-- The list stays open when the pointer leaves it: a click elsewhere (window,
+-- desktop, rest of the bar) or Esc (escclose.lua) closes it. Wheel doesn't count.
+local function click_away(button)
+    if popup and popup.visible and (button or 1) <= 3 then popup.visible = false end
+end
+client.connect_signal("button::press", function(_, _, _, button) click_away(button) end)
+do
+    local desktop = {}
+    for b = 1, 3 do desktop[b] = awful.button({}, b, function() click_away(b) end) end
+    awful.mouse.append_global_mousebindings(desktop)
+end
+local watched = setmetatable({}, { __mode = "k" })
+local function watch_bars()   -- wiboxes have no class-wide button signal
+    for s in screen do
+        for _, bar in ipairs { s.mywibox or false, s.mytaskbar or false } do
+            if bar and not watched[bar] then
+                watched[bar] = true
+                bar:connect_signal("button::press", function(_, x, y, button)
+                    for _, f in ipairs(bar:find_widgets(x, y)) do
+                        if outers[f.widget] then return end   -- our icon toggles the list itself
+                    end
+                    click_away(button)
+                end)
+            end
+        end
+    end
+end
 
 -- ------------------------------------------------------------------ dropdown
 local function ago(t)
@@ -419,9 +443,6 @@ function M.dropdown()
             border_color = P.accent,
             shape        = ui.rounded(dpi(8)),
         }
-        popup:connect_signal("mouse::leave", function()
-            if not renaming then popup.visible = false end
-        end)
         popup:connect_signal("property::visible", function()
             if not popup.visible then stop_rename() end
         end)
@@ -431,6 +452,7 @@ function M.dropdown()
     if popup.visible then popup.visible = false; return end
     if #sessions + #finished == 0 then return end
     armed = nil
+    watch_bars()
     bubble_update(nil)
     M.refresh()   -- what runs in them changes without any hook
     render()
