@@ -14,7 +14,7 @@ local ruled = require("ruled")
 
 local M = {}
 
-M.names = { "home", "web", "ed", "ide", "media", "vm", "game", "etc", "im" }
+M.names = { "home", "web", "ed", "ide", "media", "vm", "etc", "im", "game" }
 
 -- Keys are lowercased Wayland app_id or X11 WM_CLASS/instance.
 M.static = {
