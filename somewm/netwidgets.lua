@@ -4,7 +4,8 @@
 --   netw.wifi(), netw.bluetooth()      -- widgets
 -- Wi-Fi via nmcli (no polkit agent needed: network-control=yes).
 -- Bluetooth via BlueZ D-Bus (busctl + jq); bluetoothctl is not installed.
--- Wi-Fi: left click menu, right click rescan.  BT: left click power toggle, right click menu.
+-- Wi-Fi: left click menu, right click rescan.  BT: either click opens the menu
+-- (power, paired devices, pair a new one: btpair.lua).
 local awful     = require("awful")
 local gears     = require("gears")
 local wibox     = require("wibox")
@@ -293,6 +294,12 @@ local function bt_show_menu()
         items[#items + 1] = { label, function() bt_toggle_device(d) end }
     end
     if #bt.devices == 0 then items[#items + 1] = { "(no paired devices)", function() end } end
+    if bt.adapter then
+        items[#items + 1] = { "Pair new device…", function()
+            local open = require("btpair").open
+            if bt.powered then open() else bt_set_power(true, function() gears.timer.start_new(1, function() open() end) end) end
+        end }
+    end
     bt_menu = require("ui").track(awful.menu { items = items, theme = { width = dpi(260) } }, "bluetooth")
     bt_menu:show()
 end
@@ -302,7 +309,7 @@ function M.bluetooth()
     bt.widgets[w] = true
     w:buttons {
         awful.button({}, 3, bt_show_menu),
-        awful.button({}, 1, function() bt_set_power(not bt.powered) end),
+        awful.button({}, 1, bt_show_menu),
     }
     awful.tooltip {
         objects = { w },

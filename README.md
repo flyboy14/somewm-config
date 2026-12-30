@@ -41,6 +41,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | `weather.lua` | Open-Meteo weather in the clock and the panel |
 | `vpn.lua` | NetworkManager VPN switcher + public IP and flag |
 | `netwidgets.lua` | Wi-Fi and Bluetooth icons with menus (nmcli, BlueZ over D-Bus) |
+| `btpair.lua`, `bt-pair.py` | Popup that scans for and pairs new Bluetooth devices |
 | `volume.lua` | Volume: click to mute, scroll to change (touchpad-friendly: several scroll events per step), right-click for devices; a red crossed mic when the mic is muted and no app captures it |
 | `battery.lua` + `powerprofile.lua` | Battery icon with the power profile (power-profiles-daemon / tuned-ppd); the theme accent follows the profile. Switches to Power Saver at 20% on battery and back when plugged in (toggle in the dropdown); scroll over it to change the screen brightness |
 | `osd.lua` | Volume / brightness / mic popup |
@@ -87,8 +88,8 @@ icons get the same highlight. Tooltips show status only, no click hints.
   on top.
 - **Mouse**: bar widgets open their panel or menu on left and right click alike
   (the clock opens the notifications panel either way; DND is Win+D or a
-  button in the panel). Bluetooth: left click toggles power, right click opens the devices
-  menu. Keyboard layout: left / right click cycle forward / back.
+  button in the panel). The Bluetooth menu has the power switch, the paired
+  devices and "Pair new device…". Keyboard layout: left / right click cycle forward / back.
 - **Privacy**: while the screen is shared, notifications are held (DND). The
   red icons in the clock only show state; the controls are in the clock
   panel's Privacy card, so nothing stops by a stray click. A camera can't be
