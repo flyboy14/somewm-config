@@ -1,0 +1,106 @@
+diff --git a/include/slurp.h b/include/slurp.h
+index 5fe2ced..6c05fc5 100644
+--- a/include/slurp.h
++++ b/include/slurp.h
+@@ -25,6 +25,7 @@ struct slurp_selection {
+ 	int32_t anchor_x, anchor_y;
+ 	struct slurp_box selection;
+ 	bool has_selection;
++	struct slurp_box *box; // predefined box under the cursor, NULL while dragging
+ };
+ 
+ struct slurp_state {
+@@ -56,6 +57,7 @@ struct slurp_state {
+ 	bool display_dimensions;
+ 	bool single_point;
+ 	bool restrict_selection;
++	bool stacked; // boxes are listed front to back
+ 	struct wl_list boxes; // slurp_box::link
+ 	bool fixed_aspect_ratio;
+ 	double aspect_ratio;  // h / w
+diff --git a/main.c b/main.c
+index 135c98a..87ab13a 100644
+--- a/main.c
++++ b/main.c
+@@ -72,6 +72,7 @@ static void move_seat(struct slurp_seat *seat, wl_fixed_t surface_x,
+ 
+ static void seat_update_selection(struct slurp_seat *seat) {
+ 	seat->pointer_selection.has_selection = false;
++	seat->pointer_selection.box = NULL;
+ 
+ 	// find smallest box intersecting the cursor
+ 	struct slurp_box *box;
+@@ -86,6 +87,10 @@ static void seat_update_selection(struct slurp_seat *seat) {
+ 			}
+ 			seat->pointer_selection.selection = *box;
+ 			seat->pointer_selection.has_selection = true;
++			seat->pointer_selection.box = box;
++			if (seat->state->stacked) {
++				break; // the first hit is the topmost one
++			}
+ 		}
+ 	}
+ }
+@@ -113,6 +118,7 @@ static void handle_active_selection_motion(struct slurp_seat *seat, struct slurp
+ 	int32_t dist_y = current_selection->y - anchor_y;
+ 
+ 	current_selection->has_selection = true;
++	current_selection->box = NULL;
+ 	// selection includes the seat and anchor positions
+ 	int32_t width = abs(dist_x) + 1;
+ 	int32_t height = abs(dist_y) + 1;
+@@ -713,6 +719,8 @@ static const char usage[] =
+ 	"  -o           Select a display output.\n"
+ 	"  -p           Select a single point.\n"
+ 	"  -r           Restrict selection to predefined boxes.\n"
++	"  -S           Boxes are listed front to back: pick the topmost one and keep\n"
++	"               those in front of it dimmed.\n"
+ 	"  -a w:h       Force aspect ratio.\n";
+ 
+ uint32_t parse_color(const char *color) {
+@@ -892,7 +900,7 @@ int main(int argc, char *argv[]) {
+ 	char *format = "%x,%y %wx%h\n";
+ 	bool output_boxes = false;
+ 	int w, h;
+-	while ((opt = getopt(argc, argv, "hdb:c:s:B:w:proa:f:F:")) != -1) {
++	while ((opt = getopt(argc, argv, "hdb:c:s:B:w:proSa:f:F:")) != -1) {
+ 		switch (opt) {
+ 		case 'h':
+ 			printf("%s", usage);
+@@ -934,6 +942,9 @@ int main(int argc, char *argv[]) {
+ 		case 'o':
+ 			output_boxes = true;
+ 			break;
++		case 'S':
++			state.stacked = true;
++			break;
+ 		case 'r':
+ 			state.restrict_selection = true;
+ 			break;
+diff --git a/render.c b/render.c
+index d91f8a3..694480e 100644
+--- a/render.c
++++ b/render.c
+@@ -70,6 +70,22 @@ void render(struct slurp_output *output) {
+ 		draw_rect(cairo, &b, state->colors.border);
+ 		cairo_stroke(cairo);
+ 
++		// Boxes in front of the picked one stay dimmed and cover its border
++		struct slurp_box *picked = current_selection->box;
++		if (state->stacked && picked) {
++			wl_list_for_each(choice_box, &state->boxes, link) {
++				if (choice_box == picked) {
++					break;
++				}
++				if (box_intersect(picked, choice_box)) {
++					struct slurp_box f = *choice_box;
++					box_layout_to_output(&f, output);
++					draw_rect(cairo, &f, state->colors.choice);
++					cairo_fill(cairo);
++				}
++			}
++		}
++
+ 		if (state->display_dimensions) {
+ 			cairo_select_font_face(cairo, state->font_family,
+ 					       CAIRO_FONT_SLANT_NORMAL,

@@ -1,0 +1,105 @@
+diff --git a/src/sketch_board.rs b/src/sketch_board.rs
+index deacbce..e708864 100644
+--- a/src/sketch_board.rs
++++ b/src/sketch_board.rs
+@@ -353,6 +353,8 @@ pub struct SketchBoard {
+     style: Style,
+     // shared by the tools for the fields they do not have themselves
+     shared_style: Style,
++    /// restored on the next start, see `save_state`
++    last_drawing_tool: Tools,
+     // what the style toolbar was last told its changes apply to
+     style_scope: Option<StyleScope>,
+     tool_styles: HashMap<Tools, ToolStyle>,
+@@ -405,6 +407,75 @@ impl SketchBoard {
+         } else {
+             self.shared_style.copy_field(field, &style);
+         }
++        self.save_state();
++    }
++
++    /// Writes the last drawing tool and all styles to the file in $SATTY_STATE:
++    /// a "# tool: NAME" line and [style] tables that can be appended to a config.
++    fn save_state(&mut self) {
++        let Some(path) = std::env::var_os("SATTY_STATE").map(std::path::PathBuf::from) else {
++            return;
++        };
++        const TOOLS: [(Tools, &str); 17] = [
++            (Tools::Pen, "pen"),
++            (Tools::Highlighter, "highlighter"),
++            (Tools::Brush, "brush"),
++            (Tools::Line, "line"),
++            (Tools::Arrow, "arrow"),
++            (Tools::Rectangle, "rectangle"),
++            (Tools::Ellipse, "ellipse"),
++            (Tools::Text, "text"),
++            (Tools::Marker, "marker"),
++            (Tools::FringePixelate, "fringe-pixelate"),
++            (Tools::Pixelate, "pixelate"),
++            (Tools::Fringe, "fringe"),
++            (Tools::Blur, "blur"),
++            (Tools::Blackout, "blackout"),
++            (Tools::BlockHighlighter, "highlight"),
++            (Tools::HighlightSpotlight, "spotlight"),
++            (Tools::Lensblur, "lensblur"),
++        ];
++        fn table(header: &str, style: &Style, has: impl Fn(StyleField) -> bool) -> String {
++            let mut out = String::new();
++            if has(StyleField::Color) {
++                out += &format!("color = \"#{:08x}\"\n", style.color.to_rgba_u32());
++            }
++            if has(StyleField::Size) {
++                out += &format!("size = {:.1}\n", style.size.value());
++            }
++            if has(StyleField::Fill) {
++                out += &format!("fill = {}\n", style.fill);
++            }
++            if has(StyleField::RoundCaps) {
++                out += &format!("round-caps = {}\n", style.round_caps);
++            }
++            if out.is_empty() {
++                out
++            } else {
++                format!("[{header}]\n{out}")
++            }
++        }
++
++        let active = self.active_tool_type();
++        if TOOLS.iter().any(|(tool, _)| *tool == active) {
++            self.last_drawing_tool = active;
++        }
++        let mut out = String::new();
++        if let Some((_, name)) = TOOLS.iter().find(|(t, _)| *t == self.last_drawing_tool) {
++            out += &format!("# tool: {name}\n");
++        }
++        out += &table("style", &self.shared_style, |_| true);
++        for (tool, name) in TOOLS {
++            let tool_style = self.tool_style(tool);
++            let own = tool_style.own;
++            out += &table(&format!("style.{name}"), &tool_style.style, |f| {
++                own.contains(f)
++            });
++        }
++        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
++        if let Err(e) = std::fs::write(&tmp, out).and_then(|()| std::fs::rename(&tmp, &path)) {
++            eprintln!("Could not save state to {}: {e}", path.display());
++        }
+     }
+ 
+     /// Clears the pointer selection; with the pointer active the toolbar then
+@@ -1431,6 +1502,7 @@ impl SketchBoard {
+                 sender
+                     .output_sender()
+                     .emit(SketchBoardOutput::ToolSwitchShortcut(target_tool));
++                self.save_state();
+ 
+                 ToolUpdateResult::RedrawAndStopPropagation
+             }
+@@ -2273,6 +2345,7 @@ impl Component for SketchBoard {
+             tool_edit_mode: false,
+             style: config.style_for(config.initial_tool()),
+             shared_style: config.style(),
++            last_drawing_tool: config.initial_tool(),
+             style_scope: None,
+             tool_styles: HashMap::new(),
+             pointer_layer_scroll_accumulator: 0.0,

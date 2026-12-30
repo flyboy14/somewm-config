@@ -63,7 +63,7 @@ icons get the same highlight. Tooltips show status only, no click hints.
 | `ui.lua` | Shared palette and helpers: hover highlight (`ui.hover`, `ui.hover_attach`, `ui.track`), menu placement, layered icons |
 | `traystyle.lua` | Tray icon spacing, desaturation and per-icon hover highlight |
 | `bartext.lua`, `textutil.lua`, `keyrepeat.lua`, `kbdlight.lua` | Small helpers |
-| `extras/` | Firefox link relay, Worker folder opener and xdg-desktop-portal routing (see below) |
+| `extras/` | Firefox link relay, Worker folder opener and xdg-desktop-portal routing, satty and slurp patches (see below) |
 
 ## Behaviour worth knowing
 
@@ -144,6 +144,13 @@ ln -s "$PWD/somewm-config/somewm" ~/.config/somewm
 somewm-config/extras/install-firefox-link.sh
 cp somewm-config/extras/xdg-desktop-portal/somewm-portals.conf ~/.config/xdg-desktop-portal/
 ```
+
+Screenshots work with the stock `satty` and `slurp`. Two optional patches improve
+them: `extras/satty-remember` (satty keeps its last tool, colour and size) and
+`extras/slurp-stacked` (Super+Print picks the topmost window). Run the `build.sh`
+in each folder; it builds the installed version into `~/.local/lib/somewm`
+(needs `git`, `cargo` / `meson`, Arch's `pacman`). `extras/bin/capture-update`
+rebuilds them after package updates and expects the two folders in `~/aur/`.
 
 Then select somewm at login, or reload a running session with Win+Ctrl+R.
 Check the config first with `somewm --check ~/.config/somewm/rc.lua`, and for

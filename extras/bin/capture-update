@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Rebuild the patched screenshot tools (~/.local/lib/somewm/{slurp,satty}) for the
+# installed packages. Runs after yay in the `yu` alias. No sudo.
+#   capture-update [slurp|satty]      rebuild what needs it: the package or the patch
+#                                     changed, or the patched copy no longer runs
+#   capture-update -f [slurp|satty]   rebuild anyway
+# If a build fails, the current patched copy stays.
+set -uo pipefail
+
+lib=$HOME/.local/lib/somewm
+stamps=${XDG_CACHE_HOME:-$HOME/.cache}/capture-update
+force=0
+[ "${1:-}" = -f ] && { force=1; shift; }
+case ${1:-} in
+    "") tools=(slurp satty) ;;
+    slurp|satty) tools=("$1") ;;
+    *) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 0 ;;
+esac
+
+log=$(mktemp) || exit 1
+trap 'rm -f "$log"' EXIT
+
+update() {
+    local tool=$1 src check lost pkg want
+    case $tool in
+        slurp) src=$HOME/aur/slurp-stacked  check=-h        lost="Super+Print uses the system slurp" ;;
+        satty) src=$HOME/aur/satty-remember check=--version lost="the system satty is used and does not save tool settings" ;;
+    esac
+    runs() { "$lib/$tool" "$check" >/dev/null 2>&1; }
+
+    pkg=$(pacman -Q "$tool") || return 1
+    want="$pkg $(cat "$src"/*.patch | sha256sum | cut -c1-16)"
+    if [ $force = 0 ] && [ "$(cat "$stamps/$tool" 2>/dev/null)" = "$want" ] && runs; then
+        echo "patched $tool: up to date ($pkg)"; return 0
+    fi
+
+    echo "patched $tool: building for $pkg"
+    if ! "$src/build.sh" >"$log" 2>&1 || ! runs; then
+        tail -n 20 "$log" >&2
+        if runs; then
+            echo "patched $tool: BUILD FAILED, keeping the current patched copy" >&2
+        else
+            echo "patched $tool: BUILD FAILED, $lost until this is fixed" >&2
+        fi
+        return 1
+    fi
+    mkdir -p "$stamps" && echo "$want" > "$stamps/$tool"
+    tail -n 1 "$log"
+}
+
+rc=0
+for t in "${tools[@]}"; do update "$t" || rc=1; done
+exit $rc
