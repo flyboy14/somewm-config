@@ -234,6 +234,8 @@ M.follow = {
     ["vlc"]              = true,
     ["org.videolan.vlc"] = true,
     ["mpv"]              = true,
+    ["eog"]              = true,
+    ["org.gnome.eog"]    = true,
 }
 local function follows(c)
     for _, k in ipairs({ (c.class or ""):lower(), (c.instance or ""):lower() }) do
