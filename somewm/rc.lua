@@ -1104,8 +1104,8 @@ awful.keyboard.append_global_keybindings({
 -- In somewm maximized windows count as floating and live in a layer above
 -- all tiled windows, so raising a tiled window can never put it over a
 -- maximized one. When you switch to a tiled window (Alt+Tab, taskbar,
--- run-or-raise, ...) that a maximized window covers, maximize it too, so it
--- comes to the front (GNOME-like; Super+M undoes it).
+-- run-or-raise, ...) that a maximized window covers, un-maximize the
+-- coverers. (Maximizing the target instead spread the state from app to app.)
 do
     local USER_SWITCH = { alt_tab = true, tasklist = true, run_or_raise = true,
         ["key.unminimize"] = true, claude_session = true, launch_follow = true,
@@ -1119,22 +1119,26 @@ do
     client.connect_signal("request::activate", function(c, context, hints)
         if not USER_SWITCH[context] or not (hints and hints.raise) then return end
         if c.valid and not c.floating and not c.fullscreen and covered_by_maximized(c) then
-            -- On the max layout every tiled window already fills the screen,
-            -- so un-maximize the coverers instead of spreading maximized to
-            -- each window switched to (it outlives a later layout change).
-            local t = c.first_tag
-            if t and t.layout == awful.layout.suit.max then
-                for _, o in ipairs(c.screen.clients) do
-                    if o ~= c and o.maximized and o:isvisible() then o.maximized = false end
-                end
-                gears.timer.delayed_call(function() if c.valid then c:raise() end end)
-                return
+            for _, o in ipairs(c.screen.clients) do
+                if o ~= c and o.maximized and o:isvisible() then o.maximized = false end
             end
-            c.maximized = true
             gears.timer.delayed_call(function() if c.valid then c:raise() end end)
         end
     end)
 end
+
+-- Apps that saved "maximized" (Slack, Telegram) ask for it again when their
+-- window opens: ignore that for an app's first window. Later windows
+-- (Telegram's photo viewer) may open maximized; Super+M works as usual.
+client.connect_signal("request::manage", function(c)
+    if awesome.startup then return end   -- hot reload keeps the current state
+    for _, o in ipairs(client.get()) do
+        if o ~= c and c.pid and o.pid == c.pid then return end
+    end
+    local function drop() if c.valid and c.maximized then c.maximized = false end end
+    drop()
+    gears.timer.start_new(0.5, function() drop(); return false end)
+end)
 
 -- Going fullscreen clears maximized (awesome core behaviour) and leaving
 -- fullscreen doesn't bring it back, so a maximized Firefox that toggled
@@ -1585,6 +1589,15 @@ ruled.client.connect_signal("request::rules", function()
     ruled.client.append_rule {
         id         = "portal-dialogs",
         rule       = { class = "^xdg%-desktop%-portal%-gtk$" },
+        properties = { floating = true, ontop = true },
+        callback   = dialog_fit,
+    }
+
+    -- Telegram draws its own file dialogs: normal, parentless windows of class
+    -- "Telegram" (its real windows are org.telegram.desktop).
+    ruled.client.append_rule {
+        id         = "telegram-file-dialogs",
+        rule       = { class = "^Telegram$", type = "normal" },
         properties = { floating = true, ontop = true },
         callback   = dialog_fit,
     }
